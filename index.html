@@ -49,10 +49,31 @@
   }
   main { width: min(100%, 760px); margin: 0 auto; }
   h1 { margin: 4px 0 2px; font-size: 20px; }
-  .app-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .app-head { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .app-head h1 { margin-top: 0; }
-  .app-head #install { flex-shrink: 0; white-space: nowrap; }
-  .sub { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  .sub { margin: 0; color: var(--muted); font-size: 13px; }
+
+  /* ── the menu, top right (MBC-003) ── */
+  .hamburger { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; }
+  .menu-dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); }
+  .nav {
+    position: absolute; z-index: 20; top: 52px; right: 0;
+    display: grid; gap: 2px; width: min(260px, 100%); padding: 6px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+    box-shadow: 0 8px 24px rgba(15, 23, 41, .16);
+  }
+  .nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; border-color: transparent; text-align: left; }
+  .nav button[aria-current="page"] { color: var(--accent); background: var(--bg); }
+  .back-bar { margin: 0 0 12px; }
+  .back-bar button { min-height: 40px; padding: 6px 14px; }
+
+  /* A card's title row, and the row of choices under it: one rhythm for every screen. */
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .card .card-head h2 { margin: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .setting:first-of-type { border-top: 0; }
+  .setting b { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
   .card {
     padding: 14px 16px;
@@ -108,13 +129,6 @@
   label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0; }
   label.check input { width: 22px; height: 22px; margin: 0; padding: 0; }
   label.check small { color: var(--muted); }
-  .version-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; }
-  .version-row #version { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .version-row button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
-  a.alert-link { display: inline-block; margin: 10px 0 0; color: var(--accent); font-size: 14px; text-decoration: none; }
-  a.alert-link:hover { text-decoration: underline; }
-  button.alert-data-toggle { min-height: 34px; margin: 12px 0 0; padding: 5px 12px; font-size: 13px; }
-  .alert-data { margin-top: 8px; }
   select.parts {
     min-height: 44px;
     padding: 8px 10px;
@@ -144,6 +158,30 @@
   li.job[data-state="closed"] { border-left-color: var(--muted); }
   li.job[data-finished="true"] { background: var(--done-bg); border-left-color: var(--ok); }
   .done-mark { color: var(--ok); font-weight: 700; }
+
+  /* ── a job, shut and open (MBC-003 6.1) ──────────────────────────────
+     Shut, it is one tap-target about 65px tall: its name, its machine, and
+     the two bars. Open, the rest follows. Only the head toggles it, so
+     pressing anything in the body never folds it. */
+  li.job.fold { padding: 0; }
+  .job-head {
+    display: block; width: 100%; min-height: 0; padding: 10px 12px; border: 0; border-radius: 0 10px 10px 0;
+    background: transparent; color: inherit; font: inherit; font-weight: 400; text-align: left;
+  }
+  .job-head .line { display: flex; align-items: center; gap: 8px; }
+  .job-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+  .job-head .mach { flex: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .job-head .chev { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform .15s; }
+  li.job[data-open="true"] .chev { transform: rotate(180deg); }
+  .job-head .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
+  li.job[data-open="true"] .mini { display: none; }
+  .mini-meter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+  .mini-meter .bar { height: 6px; }
+  .mini-meter[data-kind="verified"] .bar i { background: var(--verified); }
+  .mini-meter .figure { font-variant-numeric: tabular-nums; }
+  .job-body { padding: 4px 14px 14px; border-top: 1px solid var(--line); }
+  li.job[data-open="false"] .job-body { display: none; }
+  .job-body .job-top { margin-top: 10px; }
 
   /* ── notifications (ETK-102) ──────────────────────────────────────
      Unread is the only state worth seeing from across a room, so it is
@@ -175,18 +213,23 @@
   .alert-title { font-weight: 600; overflow-wrap: anywhere; }
   li.alert[data-unseen="no"] .alert-title { font-weight: 400; color: var(--muted); }
   .alert-foot { margin-top: 3px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  .alert-full h3 { margin: 0 0 4px; font-size: 17px; overflow-wrap: anywhere; }
-  .alert-full .alert-text { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .alert-full pre {
-    margin: 12px 0 0;
-    padding: 10px 12px;
-    border-radius: 9px;
-    background: var(--bg);
-    color: var(--muted);
-    font-size: 12px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
+  li.alert .alert-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+  li.alert .alert-acts button { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; }
+  li.alert { flex-wrap: wrap; align-items: center; }
+  li.alert .ask { flex: 1 1 100%; margin-top: 2px; }
+  li.alert[data-archived="yes"] { opacity: .8; }
+
+  /* MBC-003 (5.1). One column, one gap: nothing on this screen touches the
+     thing above it, and the actions each have a row of their own. */
+  .alert-full { display: grid; gap: 16px; }
+  .alert-full h3 { margin: 0; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+  .alert-full .alert-foot { margin: 0; }
+  .alert-full .alert-text { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--bg); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .alert-full .alert-links { display: flex; flex-wrap: wrap; gap: 10px; }
+  .alert-full a.alert-link { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; margin: 0; border: 1px solid var(--line); border-radius: 9px; color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }
+  .alert-full .alert-data { margin: 0; padding: 12px 14px; border-radius: 9px; background: var(--bg); color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .alert-full .alert-manage { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .alert-full .alert-manage .ask { flex: 1 1 100%; margin: 0; }
   .count {
     display: inline-block;
     min-width: 20px;
@@ -263,17 +306,28 @@
     <div>
       <h1>Mobile Controller</h1>
       <p class="sub">The scraper's jobs, and where each has got to.</p>
-      <p class="said" id="install-said" role="status" aria-live="polite"></p>
-      <!-- MBC-002. The version is on screen so an update can be seen to take,
-           and the button pulls the newest shell as simply as a PWA allows. -->
-      <p class="version-row">
-        <span id="version"></span>
-        <button class="flat" id="update" type="button">Update</button>
-      </p>
     </div>
-    <!-- ETK-092. Hidden once it is already installed, since the button
-         would then do nothing anybody could see. -->
-    <button class="flat hidden" id="install" type="button">Install app</button>
+    <!-- MBC-003. Where to go lives behind this, top right, on every screen once
+         signed in. The dot says "something unread" without opening anything. -->
+    <button class="flat hamburger hidden" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span class="menu-dot hidden" id="menu-dot"></span>
+    </button>
+    <nav class="nav hidden" id="nav" aria-label="Main menu">
+      <button class="flat" type="button" data-go="dashboard">Dashboard</button>
+      <button class="flat" type="button" data-go="jobs">Scraper jobs</button>
+      <!-- ETK-102. The count is the reason this item is worth having on a phone:
+           it answers "is there anything?" without opening anything. -->
+      <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
+      <button class="flat" type="button" data-go="settings">Settings</button>
+      <button class="flat" type="button" id="out">Sign out</button>
+    </nav>
+  </div>
+
+  <!-- MBC-003. The way back sits outside the card, under the title, for every
+       screen but the dashboard. -->
+  <div class="back-bar hidden" id="back-bar">
+    <button class="flat" id="back" type="button" aria-label="Back">&larr; Back</button>
   </div>
 
   <!-- ── signing in ─────────────────────────────────────────────────
@@ -306,29 +360,41 @@
     </div>
   </details>
 
-  <!-- ── where to go, once signed in ───────────────────────────────── -->
-  <section class="card hidden" id="menu">
-    <h2>Signed in</h2>
+  <!-- ── the dashboard (MBC-003) ───────────────────────────────────
+       What you land on once signed in. Almost empty for now: the places to
+       go are in the menu, top right. -->
+  <section class="card hidden" id="dashboard">
+    <h2>Dashboard</h2>
     <p class="said" id="who-said"></p>
-    <div class="row">
-      <button id="open-jobs">Scraper jobs</button>
-      <!-- ETK-102. The count is the reason this button exists on a phone:
-           it answers "is there anything?" without opening anything. -->
-      <button class="flat" id="open-alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
-      <span class="gap"></span>
-      <button class="flat" id="out">Sign out</button>
+  </section>
+
+  <!-- ── settings (MBC-003) ────────────────────────────────────────── -->
+  <section class="card hidden" id="settings">
+    <h2>Settings</h2>
+    <!-- MBC-002. The version is on screen so an update can be seen to take,
+         and the button pulls the newest shell as simply as a PWA allows. -->
+    <div class="setting">
+      <span>Version <b id="version"></b></span>
+      <button class="flat" id="update" type="button">Update</button>
     </div>
+    <!-- ETK-092. Hidden once it is already installed, since the button
+         would then do nothing anybody could see. -->
+    <div class="setting hidden" id="install-row">
+      <span>Put it on your home screen</span>
+      <button class="flat" id="install" type="button">Install app</button>
+    </div>
+    <p class="said" id="install-said" role="status" aria-live="polite"></p>
   </section>
 
   <!-- ── the jobs ──────────────────────────────────────────────────── -->
   <section class="card hidden" id="jobs">
-    <div class="row">
-      <button class="flat" id="back" aria-label="Back">&larr;</button>
-      <h2 style="margin:0">Jobs</h2>
-      <span class="gap"></span>
+    <div class="card-head">
+      <h2>Jobs</h2>
+      <button class="flat" id="refresh">Refresh</button>
+    </div>
+    <div class="toolbar">
       <button class="flat" id="pending" aria-pressed="false">Pending</button>
       <button class="flat" id="open-archive">Archived</button>
-      <button class="flat" id="refresh">Refresh</button>
     </div>
     <!-- job settings (SPT-074): what a start and a verify sent from here carry -->
     <label class="check"><input type="checkbox" id="exclude208"> Exclude (208) phone numbers <small>(never for a job in Idaho)</small></label>
@@ -344,10 +410,8 @@
 
   <!-- ── the archived jobs (SPT-085, SPT-088): taken out of the list, and put back ── -->
   <section class="card hidden" id="archive">
-    <div class="row">
-      <button class="flat" id="archive-back" aria-label="Back to the jobs">&larr;</button>
-      <h2 style="margin:0">Archived jobs</h2>
-      <span class="gap"></span>
+    <div class="card-head">
+      <h2>Archived jobs</h2>
       <button class="flat" id="archive-refresh">Refresh</button>
     </div>
     <p class="said" id="archive-said" role="status"></p>
@@ -355,11 +419,14 @@
   </section>
   <!-- ── what has been sent here   (ETK-102) ───────────────────────── -->
   <section class="card hidden" id="alerts">
-    <div class="row">
-      <button class="flat" id="alerts-back" aria-label="Back">&larr;</button>
-      <h2 style="margin:0">Notifications</h2>
-      <span class="gap"></span>
+    <div class="card-head">
+      <h2 id="alerts-title">Notifications</h2>
       <button class="flat" id="alerts-refresh">Refresh</button>
+    </div>
+    <!-- MBC-003 (4.2, 4.4). Read them all at once, and look at what was put away. -->
+    <div class="toolbar">
+      <button class="flat" id="alerts-readall" type="button">Mark all read</button>
+      <button class="flat" id="alerts-archived" type="button" aria-pressed="false">Archived</button>
     </div>
     <p class="said" id="alerts-said" role="status"></p>
     <!-- ETK-110. Shown only while the badge is possible and not yet allowed:
@@ -374,9 +441,8 @@
 
   <!-- ── one of them, in full ───────────────────────────────────────── -->
   <section class="card hidden" id="alert">
-    <div class="row">
-      <button class="flat" id="alert-back" aria-label="Back to notifications">&larr;</button>
-      <h2 style="margin:0">Notification</h2>
+    <div class="card-head">
+      <h2>Notification</h2>
     </div>
     <div class="alert-full" id="alert-one"></div>
     <p class="said" id="alert-said" role="status"></p>
@@ -431,8 +497,9 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
 const write = (next) => { try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {} };
 
 let state = { ...SCRAPER, ...read() };
-let where = "menu";
+let where = "dashboard";
 let jobs = [];
+const expandedJobs = new Set();  // MBC-003: the jobs shown in full, kept over the list's redraws, so nothing folds on its own
 let busy = null;      // "machine|id" while a call is being sent
 let breaking = null;  // "machine|id" while "stop it now?" is asked
 let redoing = null;   // "machine|id" while "redo the scrape?" is asked (SPT-083)
@@ -461,11 +528,19 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  $("menu").classList.toggle("hidden", !inside || where !== "menu");
-  $("jobs").classList.toggle("hidden", !inside || where !== "jobs");
-  $("archive").classList.toggle("hidden", !inside || where !== "archive");
-  $("alerts").classList.toggle("hidden", !inside || where !== "alerts");
-  $("alert").classList.toggle("hidden", !inside || where !== "alert");
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert"]) {
+    $(page).classList.toggle("hidden", !inside || where !== page);
+  }
+  // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
+  $("menu-btn").classList.toggle("hidden", !inside);
+  $("back-bar").classList.toggle("hidden", !inside || where === "dashboard");
+  closeNav();
+  // "Notifications" stays lit while one of them is open.
+  const lit = where === "alert" ? "alerts" : where === "archive" ? "jobs" : where;
+  for (const item of document.querySelectorAll("#nav [data-go]")) {
+    if (item.dataset.go === lit) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
 
   if (ready) {
     $("url").value = state.url || "";
@@ -545,12 +620,49 @@ function signOut(message) {
   write(state);
   jobs = [];
   $("list").replaceChildren();
-  where = "menu";
+  where = "dashboard";
   show();
   if (message) say("login-said", message, "bad");
 }
 
 $("out").addEventListener("click", () => signOut(""));
+
+/* ── the menu and the way back   (MBC-003) ─────────────────────────── */
+
+function closeNav() {
+  $("nav").classList.add("hidden");
+  $("menu-btn").setAttribute("aria-expanded", "false");
+}
+
+$("menu-btn").addEventListener("click", (event) => {
+  event.stopPropagation();
+  const open = $("nav").classList.toggle("hidden") === false;
+  $("menu-btn").setAttribute("aria-expanded", open ? "true" : "false");
+});
+// Anywhere else, or Escape, puts it away.
+document.addEventListener("click", (event) => { if (!$("nav").contains(event.target)) closeNav(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
+
+/** Where each screen's back goes: one up, not "wherever I was". */
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs" };
+
+function go(next) {
+  where = next;
+  show();
+  if (next === "jobs") void loadCampaigns().then(load);
+  else if (next === "archive") void loadArchived();
+  else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
+}
+
+for (const item of document.querySelectorAll("#nav [data-go]")) {
+  item.addEventListener("click", () => go(item.dataset.go));
+}
+$("back").addEventListener("click", () => {
+  const next = BACK[where] || "dashboard";
+  // The list it came from is already on screen, so it is not read again.
+  if (where === "alert") { say("alert-said", ""); where = "alerts"; show(); return; }
+  go(next);
+});
 
 /* A session lasts about an hour; a phone left open should not need a
    password again for that, so the refresh token is used once first. */
@@ -924,15 +1036,19 @@ function draw() {
     const subject = "job " + job.id + " on " + job.machine;
     const [label, meaning, tone] = scrapeWords(job);
     const [vLabel, vMeaning, vTone] = verifyWords(job);
-    const li = element("li", "job");
-    li.dataset.state = job.state === "open" ? "open" : "closed";
-    li.dataset.machine = job.machine;
-    li.dataset.jobId = String(job.id);
-    li.dataset.status = job.status;
-    li.dataset.finished = jobFinished(job) ? "true" : "false";
+    // MBC-003: `row` is the entry, with its head always on show; `li` is its body, which holds everything below.
+    const row = element("li", "job fold");
+    row.dataset.state = job.state === "open" ? "open" : "closed";
+    row.dataset.machine = job.machine;
+    row.dataset.jobId = String(job.id);
+    row.dataset.status = job.status;
+    row.dataset.finished = jobFinished(job) ? "true" : "false";
+    row.dataset.open = expandedJobs.has(keyOf(job)) ? "true" : "false";
+    const li = element("div", "job-body");
+    row.append(jobHead(job, row), li);
 
     const top = element("div", "job-top");
-    if (li.dataset.finished === "true") top.append(element("span", "done-mark", "✓ Finished"));
+    if (row.dataset.finished === "true") top.append(element("span", "done-mark", "✓ Finished"));
     top.append(element("strong", "", job.machine + " · job " + job.id));
     const pill = element("span", "pill", "Scrape: " + label);
     pill.dataset.tone = tone;
@@ -1066,16 +1182,63 @@ function draw() {
       if (acts.childNodes.length > 0) li.append(acts);
       li.append(more(job, subject));
     }
-    list.append(li);
+    list.append(row);
   }
 }
 
+/**
+ * A job's head: what is left when it is folded.   (MBC-003 6.1)
+ *
+ * Its name (the campaign, else the job number), its machine, and the two
+ * bars -- nothing else. The date, the state and the gps source are in the
+ * body. Pressing it opens or shuts the body, and it is the only thing that
+ * does: the choice is kept in expandedJobs, so a redraw after a press on a
+ * button inside never folds what was open.
+ */
+function jobHead(job, row) {
+  const key = keyOf(job);
+  const head = element("button", "job-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", expandedJobs.has(key) ? "true" : "false");
+
+  const line = element("span", "line");
+  const chev = element("span", "chev");
+  chev.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  line.append(
+    element("span", "name", (jobFinished(job) ? "✓ " : "") + (campaignOf(job) || "Job " + job.id)),
+    element("span", "mach", job.machine),
+    chev,
+  );
+
+  const mini = element("span", "mini");
+  mini.append(miniMeter("scraped", "Scrape", job.scraped), miniMeter("verified", "Verify", verifiedMeter(job).value));
+  head.append(line, mini);
+
+  head.addEventListener("click", () => {
+    const open = row.dataset.open !== "true";
+    row.dataset.open = open ? "true" : "false";
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) expandedJobs.add(key); else expandedJobs.delete(key);
+  });
+  return head;
+}
+
+/** A bar and a percentage, small enough to sit two to a line. */
+function miniMeter(kind, label, value) {
+  const one = element("span", "mini-meter");
+  one.dataset.kind = kind;
+  const bar = element("span", "bar");
+  bar.setAttribute("aria-hidden", "true");
+  const fill = element("i");
+  fill.style.width = (value ? value.percent : 0) + "%";
+  bar.append(fill);
+  one.append(element("span", "", label), bar, element("span", "figure", value ? value.percent + "%" : "—"));
+  return one;
+}
+
 $("refresh").addEventListener("click", () => void load());
-$("open-jobs").addEventListener("click", () => { where = "jobs"; show(); void loadCampaigns().then(load); });
-$("back").addEventListener("click", () => { where = "menu"; show(); });
-$("open-archive").addEventListener("click", () => { where = "archive"; show(); void loadArchived(); });
+$("open-archive").addEventListener("click", () => go("archive"));
 $("pending").addEventListener("click", () => { onlyPending = !onlyPending; draw(); });
-$("archive-back").addEventListener("click", () => { where = "jobs"; show(); void load(); });
 $("archive-refresh").addEventListener("click", () => void loadArchived());
 
 /* The list is read again every ten seconds while it is on screen. */
@@ -1544,16 +1707,23 @@ async function putBack(job) {
 
 let alerts = [];
 let shown = null;
+let showArchived = false;  // MBC-003: the list shows what was put away instead of what is waiting
+let confirming = null;     // the id of the notification whose delete is being asked about
 
-const unseenCount = () => alerts.filter((one) => !one.seen_at).length;
+// What was archived is out of the way, so it is not waiting to be read.
+const unseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at).length;
+const visibleAlerts = () => alerts.filter((one) => (showArchived ? one.archived_at : !one.archived_at));
 
-function showUnseen() {
-  const count = unseenCount();
+/** The count, in the menu, on its dot and on the app icon. */
+function paintUnseen(count) {
   const badge = $("unseen");
   badge.textContent = String(count);
   badge.classList.toggle("hidden", count === 0);
+  $("menu-dot").classList.toggle("hidden", count === 0);
   setBadge(count);
 }
+
+const showUnseen = () => paintUnseen(unseenCount());
 
 /* ---------------------------------------------------------------------------
  *  The number on the home-screen icon.   (ETK-110)
@@ -1593,8 +1763,14 @@ function showBadgeOffer() {
 async function countUnseen() {
   if (!state.token) return;
   try {
-    const rows = await rest("GET", "/notifications?select=id&seen_at=is.null&limit=99");
-    setBadge(Array.isArray(rows) ? rows.length : 0);
+    let rows;
+    try {
+      rows = await rest("GET", "/notifications?select=id&seen_at=is.null&archived_at=is.null&limit=99");
+    } catch {
+      // No archived_at column until notifications-manage.sql has been run: count them all.
+      rows = await rest("GET", "/notifications?select=id&seen_at=is.null&limit=99");
+    }
+    paintUnseen(Array.isArray(rows) ? rows.length : 0);
   } catch {
     /* The table may not be there yet. The icon simply carries no number. */
   }
@@ -1622,27 +1798,137 @@ async function loadAlerts() {
   say("alerts-said", "Reading…");
   try {
     alerts = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=100")) || [];
-    drawAlerts();
-    showUnseen();
-    const count = unseenCount();
-    say("alerts-said", alerts.length === 0
-      ? "Nothing has been sent here yet."
-      : count === 0
-        ? alerts.length + (alerts.length === 1 ? " notification, all read." : " notifications, all read.")
-        : count + " unread of " + alerts.length + ".");
+    changed();
   } catch (error) {
     say("alerts-said", error.message, "bad");
   }
 }
 
+/** What the list says about itself, for the view it is showing. */
+function alertsSaid() {
+  const rows = visibleAlerts();
+  const count = unseenCount();
+  if (showArchived) return rows.length === 0 ? "Nothing is archived." : rows.length + (rows.length === 1 ? " archived notification." : " archived notifications.");
+  if (rows.length === 0) return "Nothing has been sent here yet.";
+  return count === 0
+    ? rows.length + (rows.length === 1 ? " notification, all read." : " notifications, all read.")
+    : count + " unread of " + rows.length + ".";
+}
+
+/** Whatever changed in `alerts`, shown again: the list, the counts and the line under the title. */
+function changed(said, tone) {
+  drawAlerts();
+  showUnseen();
+  say("alerts-said", said || alertsSaid(), tone);
+}
+
+/* MBC-003 (4.2 to 4.4). Reading, archiving and deleting. Marking read goes
+   through see(), as it always has; the other two need the functions in
+   supabase/notifications-manage.sql, and say so if the project lacks them. */
+
+const ICON = {
+  archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
+  restore: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+};
+
+function iconButton(path, label, onClick) {
+  const b = element("button", "flat");
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + "</svg>";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+const needsSql = (error) => /does not have this yet/.test(error.message)
+  ? "Run supabase/notifications-manage.sql in the project first, then try again."
+  : error.message;
+
+/** The same two questions, asked in a list row and on the full page. */
+function askDelete(row) {
+  const ask = element("div", "ask");
+  ask.setAttribute("role", "alertdialog");
+  ask.setAttribute("aria-label", "Delete this notification");
+  ask.append(element("p", "", "Delete this notification? It cannot be undone."));
+  const choices = element("div", "row");
+  choices.append(
+    button("Yes, delete", "danger", () => { confirming = null; void deleteAlert(row); }),
+    button("Keep it", "flat", () => { confirming = null; redrawAlerts(); }),
+  );
+  ask.append(choices);
+  return ask;
+}
+
+const redrawAlerts = () => (where === "alert" ? drawAlert() : drawAlerts());
+
+/** After one was archived or deleted: back to the list, which no longer has it. */
+function leave(said) {
+  shown = null;
+  where = "alerts";
+  show();
+  changed(said, "ok");
+}
+
+async function archiveAlert(row, on) {
+  const here = where === "alert" ? "alert-said" : "alerts-said";
+  say(here, on ? "Archiving…" : "Putting it back…");
+  try {
+    const at = await rest("POST", "/rpc/archive_notification", { p_id: row.id, p_on: on });
+    row.archived_at = on ? (typeof at === "string" ? at : new Date().toISOString()) : null;
+    if (where === "alert") leave(on ? "Archived." : "Put back in the notifications.");
+    else changed(on ? "Archived." : "Put back in the notifications.", "ok");
+  } catch (error) {
+    say(here, needsSql(error), "bad");
+  }
+}
+
+async function deleteAlert(row) {
+  const here = where === "alert" ? "alert-said" : "alerts-said";
+  say(here, "Deleting…");
+  try {
+    await rest("POST", "/rpc/delete_notification", { p_id: row.id });
+    alerts = alerts.filter((one) => one.id !== row.id);
+    if (where === "alert") leave("Deleted.");
+    else changed("Deleted.", "ok");
+  } catch (error) {
+    say(here, needsSql(error), "bad");
+  }
+}
+
+async function readAll() {
+  const waiting = alerts.filter((one) => !one.seen_at && !one.archived_at);
+  if (waiting.length === 0) return;
+  $("alerts-readall").disabled = true;
+  say("alerts-said", "Marking " + waiting.length + " read…");
+  const mark = async (row) => {
+    const at = await rest("POST", "/rpc/see", { p_id: row.id });
+    row.seen_at = typeof at === "string" ? at : new Date().toISOString();
+  };
+  // The first alone: it renews an expired session, and many at once would each try to.
+  const results = [];
+  try { await mark(waiting[0]); results.push({ status: "fulfilled" }); } catch (reason) { results.push({ status: "rejected", reason }); }
+  results.push(...await Promise.allSettled(waiting.slice(1).map(mark)));
+  const failed = results.filter((one) => one.status === "rejected");
+  if (failed.length === 0) return changed("All " + waiting.length + " marked read.", "ok");
+  changed(failed.length + " of " + waiting.length + " could not be marked read: " + failed[0].reason.message, "bad");
+}
+
 function drawAlerts() {
   const list = $("alert-list");
   list.replaceChildren();
+  $("alerts-title").textContent = showArchived ? "Archived notifications" : "Notifications";
+  $("alerts-archived").textContent = showArchived ? "Back to inbox" : "Archived";
+  $("alerts-archived").setAttribute("aria-pressed", showArchived ? "true" : "false");
+  $("alerts-readall").classList.toggle("hidden", showArchived);
+  $("alerts-readall").disabled = unseenCount() === 0;
 
-  for (const row of alerts) {
+  for (const row of visibleAlerts()) {
     const li = element("li", "alert");
     li.dataset.level = row.level || "info";
     li.dataset.unseen = row.seen_at ? "no" : "yes";
+    li.dataset.archived = row.archived_at ? "yes" : "no";
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.append(element("span", "dot"));
@@ -1653,10 +1939,21 @@ function drawAlerts() {
       [row.source, when(row.created_at), row.seen_at ? "read" : "unread"].filter(Boolean).join(" · ")));
     li.append(body);
 
+    // Their own buttons, so a press on one does not also open the notification.
+    const acts = element("div", "alert-acts");
+    acts.append(
+      showArchived
+        ? iconButton(ICON.restore, "Put back in the notifications", () => void archiveAlert(row, false))
+        : iconButton(ICON.archive, "Archive", () => void archiveAlert(row, true)),
+      iconButton(ICON.trash, "Delete", () => { confirming = row.id; drawAlerts(); }),
+    );
+    li.append(acts);
+    if (confirming === row.id) li.append(askDelete(row));
+
     const open = () => void openAlert(row);
-    li.addEventListener("click", open);
+    li.addEventListener("click", (event) => { if (!event.target.closest(".alert-acts, .ask")) open(); });
     li.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
+      if (event.target === li && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); open(); }
     });
     list.append(li);
   }
@@ -1664,6 +1961,7 @@ function drawAlerts() {
 
 async function openAlert(row) {
   shown = row;
+  confirming = null;
   where = "alert";
   show();
   drawAlert();
@@ -1715,12 +2013,16 @@ function drawAlert() {
   box.replaceChildren();
   if (!shown) return;
 
+  /* MBC-003 (5.1). Laid out as blocks on one gap -- the words, the links, the
+     data, the actions -- so nothing sits against what is next to it. */
   box.append(element("h3", "", shown.title || "Untitled"));
   box.append(element("div", "alert-foot",
-    [shown.source, (shown.level || "info"), when(shown.created_at)].filter(Boolean).join(" · ")));
+    [shown.source, (shown.level || "info"), when(shown.created_at), shown.archived_at ? "archived" : ""].filter(Boolean).join(" · ")));
   if (shown.body) box.append(element("p", "alert-text", shown.body));
 
   const meta = shown.meta && typeof shown.meta === "object" ? shown.meta : null;
+  const links = element("div", "alert-links");
+  let pre = null;
 
   /* MBC-001 (2). A link to the page itself, not the /D: path that only
      exists on the machine the mockup was opened from. Built from the site
@@ -1732,23 +2034,37 @@ function drawAlert() {
     open.href = url;
     open.target = "_blank";
     open.rel = "noopener";
-    box.append(open);
+    links.append(open);
   }
 
   /* MBC-001 (1). The raw data is hidden behind a button rather than shown by
      default — it is for when something looks wrong, not for every read. */
   if (meta && Object.keys(meta).length > 0) {
-    const toggle = element("button", "flat alert-data-toggle", "Show data");
+    const toggle = element("button", "flat", "Show data");
     toggle.type = "button";
-    const pre = element("pre", "alert-data hidden", JSON.stringify(meta, null, 2));
+    pre = element("pre", "alert-data hidden", JSON.stringify(meta, null, 2));
     toggle.addEventListener("click", () => {
       const hidden = pre.classList.toggle("hidden");
       toggle.textContent = hidden ? "Show data" : "Hide data";
     });
-    box.append(toggle, pre);
+    links.append(toggle);
   }
+  if (links.childNodes.length > 0) box.append(links);
+  if (pre) box.append(pre);
 
   box.append(element("div", "alert-foot", shown.seen_at ? "Read " + when(shown.seen_at) : "Marking as read…"));
+
+  // MBC-003 (4.3, 4.4). Put it away, or get rid of it.
+  const manage = element("div", "alert-manage");
+  if (confirming === shown.id) {
+    manage.append(askDelete(shown));
+  } else {
+    manage.append(
+      button(shown.archived_at ? "Put back" : "Archive", "flat", () => void archiveAlert(shown, !shown.archived_at)),
+      button("Delete", "flat", () => { confirming = shown.id; drawAlert(); }),
+    );
+  }
+  box.append(manage);
 }
 
 $("badge-on").addEventListener("click", async () => {
@@ -1764,10 +2080,9 @@ $("badge-on").addEventListener("click", async () => {
     : "Not allowed, so the icon stays plain. The count is still here.");
 });
 
-$("open-alerts").addEventListener("click", () => { where = "alerts"; show(); showBadgeOffer(); void loadAlerts(); });
-$("alerts-back").addEventListener("click", () => { where = "menu"; show(); });
 $("alerts-refresh").addEventListener("click", () => void loadAlerts());
-$("alert-back").addEventListener("click", () => { say("alert-said", ""); where = "alerts"; show(); });
+$("alerts-readall").addEventListener("click", () => void readAll());
+$("alerts-archived").addEventListener("click", () => { showArchived = !showArchived; confirming = null; changed(); });
 
 /* ── installing it, and opening without the network   (ETK-092) ───── */
 
@@ -1777,7 +2092,7 @@ let installPrompt = null;
 const isInstalled = () =>
   window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
-const updateInstallButton = () => $("install").classList.toggle("hidden", isInstalled());
+const updateInstallButton = () => $("install-row").classList.toggle("hidden", isInstalled());
 
 window.addEventListener("beforeinstallprompt", (event) => {
   // Chrome only hands this over once, so it is kept rather than used.
@@ -1830,7 +2145,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.11.18";
+var APP_VERSION = "2026.12.09";
 
 $("version").textContent = "v" + APP_VERSION;
 
