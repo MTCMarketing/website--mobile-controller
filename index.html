@@ -306,6 +306,10 @@
   /* ── trackers (GMG-008) ── */
   /* GMG-010. Each topic is a card of its own, with the grey between them. */
   .plain { margin-bottom: 12px; }
+  /* GMG-011. A small switch between the buttons and the log. */
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .tabs button { min-height: 38px; padding: 6px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 14px; }
+  .tabs button[aria-selected="true"] { background: var(--btn); color: #fff; }
   .plain .card-head { padding: 2px 2px 0; margin-bottom: 12px; }
   .tcard { padding: 14px 16px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
   .tcard h3 { margin: 0; font-size: 16px; }
@@ -362,7 +366,6 @@
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
       <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers</button>
-      <button class="flat hidden" type="button" data-go="tracker-log" id="nav-tracker-log">Tracker log</button>
       <button class="flat hidden" type="button" data-go="tasks" id="nav-tasks">Tasks</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
@@ -468,13 +471,23 @@
        Buttons under their category: press one to log it. A new one can be
        a one-off or become a button. -->
   <section class="plain hidden" id="trackers">
+    <!-- GMG-011. The buttons and the log are one screen; this switch is the way between them. -->
     <div class="card-head">
-      <h2>Trackers</h2>
+      <div class="tabs" role="tablist" aria-label="Trackers">
+        <button type="button" role="tab" id="tab-trackers" aria-selected="true" aria-controls="pane-trackers">Trackers</button>
+        <button type="button" role="tab" id="tab-log" aria-selected="false" aria-controls="pane-log">Tracker log</button>
+      </div>
       <button class="flat" id="trackers-refresh" type="button">Refresh</button>
     </div>
     <p class="said" id="trackers-said" role="status"></p>
-    <div id="tracker-groups"></div>
-    <div id="tracker-new-topic"></div>
+    <div id="pane-trackers" role="tabpanel" aria-labelledby="tab-trackers">
+      <div id="tracker-groups"></div>
+      <div id="tracker-new-topic"></div>
+    </div>
+    <div id="pane-log" class="hidden" role="tabpanel" aria-labelledby="tab-log">
+      <p class="said" id="log-said" role="status"></p>
+      <div id="log-days"></div>
+    </div>
   </section>
 
   <!-- ── tasks, recurring and once   (GMG-008) ─────────────────────── -->
@@ -486,16 +499,6 @@
     <p class="said" id="tasks-said" role="status"></p>
     <div id="task-groups"></div>
     <div id="task-new-wrap"></div>
-  </section>
-
-  <!-- ── what was logged, by day, with totals   (GMG-008) ──────────── -->
-  <section class="plain hidden" id="tracker-log">
-    <div class="card-head">
-      <h2>Tracker log</h2>
-      <button class="flat" id="log-refresh" type="button">Refresh</button>
-    </div>
-    <p class="said" id="log-said" role="status"></p>
-    <div id="log-days"></div>
   </section>
 
   <!-- ── what has been sent here   (ETK-102) ───────────────────────── -->
@@ -609,7 +612,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tracker-log", "tasks"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tasks"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -729,16 +732,19 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", "tracker-log": "trackers", tasks: "dashboard" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", tasks: "dashboard" };
 
 function go(next) {
+  // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
+  if (next === "tracker-log") { trackerTab = "log"; next = "trackers"; }
+  // The menu item opens the buttons: that is what it is pressed for. The log is one press away.
+  else if (next === "trackers") trackerTab = "trackers";
   where = next;
   show();
   if (next === "jobs") void loadCampaigns().then(load);
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
-  else if (next === "trackers") { formOpen = null; void loadTrackers(); }
-  else if (next === "tracker-log") void loadLog();
+  else if (next === "trackers") { formOpen = null; showTrackerTab(trackerTab); }
   else if (next === "tasks") { taskFormOpen = false; void loadTasks(); }
   else if (next === "settings") void (async () => { if (!featuresLoaded) await loadFeatures(); await loadVault(); drawVaultSettings(); })();
   else if (next === "dashboard") void loadFeatures();
@@ -2260,6 +2266,7 @@ let trackerButtons = [];
 let trackerToday = [];      // today's entries, for the total in each card's heading
 let trackerEntries = [];
 let formOpen = null;        // the topic whose "New" form is open
+let trackerTab = "trackers"; // which side of the screen is showing: "trackers" (the buttons) or "log"
 let topicFormOpen = false;
 let vault = null;           // { salt, iterations, verifier } once a password has been set; else null
 let vaultKey = null;        // the key, in this page's memory only: gone when the page is closed
@@ -2447,7 +2454,6 @@ async function loadFeatures() {
   }
   featuresLoaded = true;
   $("nav-trackers").classList.toggle("hidden", !features.trackers);
-  $("nav-tracker-log").classList.toggle("hidden", !features.trackers);
   $("nav-tasks").classList.toggle("hidden", !features.tasks);
 }
 
@@ -2803,8 +2809,22 @@ function drawVaultSettings() {
   box.append(actions, said);
 }
 
-$("trackers-refresh").addEventListener("click", () => void loadTrackers());
-$("log-refresh").addEventListener("click", () => void loadLog());
+/** Show one side of the Trackers screen, and read what it needs. */
+function showTrackerTab(tab) {
+  trackerTab = tab === "log" ? "log" : "trackers";
+  const log = trackerTab === "log";
+  $("tab-trackers").setAttribute("aria-selected", log ? "false" : "true");
+  $("tab-log").setAttribute("aria-selected", log ? "true" : "false");
+  $("pane-trackers").classList.toggle("hidden", log);
+  $("pane-log").classList.toggle("hidden", !log);
+  say("trackers-said", "");
+  if (log) void loadLog();
+  else void loadTrackers();
+}
+
+$("tab-trackers").addEventListener("click", () => showTrackerTab("trackers"));
+$("tab-log").addEventListener("click", () => showTrackerTab("log"));
+$("trackers-refresh").addEventListener("click", () => (trackerTab === "log" ? void loadLog() : void loadTrackers()));
 
 /* ---------------------------------------------------------------------------
  *  Tasks.   (GMG-008)
@@ -3053,7 +3073,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.13";
+var APP_VERSION = "2026.12.14";
 
 $("version").textContent = "v" + APP_VERSION;
 
