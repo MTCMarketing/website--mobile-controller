@@ -304,6 +304,13 @@
   button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
   /* ── trackers (GMG-008) ── */
+  /* GMG-010. Each topic is a card of its own, with the grey between them. */
+  .plain { margin-bottom: 12px; }
+  .plain .card-head { padding: 2px 2px 0; margin-bottom: 12px; }
+  .tcard { padding: 14px 16px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .tcard h3 { margin: 0; font-size: 16px; }
+  .tcard h4 { margin: 0 0 8px; font-size: 15px; }
+  .tcard.tracker-form { background: var(--card); }
   .tracker-group { margin: 0 0 20px; }
   .tracker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
   .tracker-head h3 { margin: 0; font-size: 16px; }
@@ -422,6 +429,8 @@
       <button class="flat" id="install" type="button">Install app</button>
     </div>
     <p class="said" id="install-said" role="status" aria-live="polite"></p>
+    <!-- GMG-010. The trackers' password, shown once Trackers is shared. -->
+    <div id="vault-box" class="hidden"></div>
   </section>
 
   <!-- ── the jobs ──────────────────────────────────────────────────── -->
@@ -458,13 +467,14 @@
   <!-- ── trackers   (GMG-008) ──────────────────────────────────────────
        Buttons under their category: press one to log it. A new one can be
        a one-off or become a button. -->
-  <section class="card hidden" id="trackers">
+  <section class="plain hidden" id="trackers">
     <div class="card-head">
       <h2>Trackers</h2>
       <button class="flat" id="trackers-refresh" type="button">Refresh</button>
     </div>
     <p class="said" id="trackers-said" role="status"></p>
     <div id="tracker-groups"></div>
+    <div id="tracker-new-topic"></div>
   </section>
 
   <!-- ── tasks, recurring and once   (GMG-008) ─────────────────────── -->
@@ -479,7 +489,7 @@
   </section>
 
   <!-- ── what was logged, by day, with totals   (GMG-008) ──────────── -->
-  <section class="card hidden" id="tracker-log">
+  <section class="plain hidden" id="tracker-log">
     <div class="card-head">
       <h2>Tracker log</h2>
       <button class="flat" id="log-refresh" type="button">Refresh</button>
@@ -730,6 +740,7 @@ function go(next) {
   else if (next === "trackers") { formOpen = null; void loadTrackers(); }
   else if (next === "tracker-log") void loadLog();
   else if (next === "tasks") { taskFormOpen = false; void loadTasks(); }
+  else if (next === "settings") void (async () => { if (!featuresLoaded) await loadFeatures(); await loadVault(); drawVaultSettings(); })();
   else if (next === "dashboard") void loadFeatures();
 }
 
@@ -2212,29 +2223,52 @@ $("alerts-readall").addEventListener("click", () => void readAll());
 $("alerts-archived").addEventListener("click", () => { showArchived = !showArchived; confirming = null; changed(); });
 
 /* ---------------------------------------------------------------------------
- *  Trackers.   (GMG-008)
+ *  Trackers.   (GMG-008, GMG-009, GMG-010)
  *
- *  Quickly log a cost of time or money, and watch it add up. A button is a
- *  category, a name and an amount ("Time: Break, 15 min"; "Money: Gasoline,
- *  $12.99"); pressing it saves an entry with the day it was pressed. New ones
- *  can be made here, as a one-off or as a button of their own.
+ *  Quickly log a cost of time or money, or a count of something, and watch it
+ *  add up. A TOPIC is a name and a unit (time, cost, or occurrence); a button is
+ *  a name and an amount under a topic ("Time: Break, 15 min"; "Cost: Gasoline,
+ *  $13"); pressing it saves an entry with the day it was pressed. Time and Cost
+ *  are always there; more can be made. Each topic is a card of its own.
+ *
+ *  A PASSWORD can lock them (GMG-010). It is typed here, not loaded as a key
+ *  file: the password makes a key in this page, what is logged is sealed with it
+ *  before it is sent, and the password is neither sent nor kept. Lose it and what
+ *  was sealed cannot be read by anybody.
  *
  *  The screens are shown only when the Goal Manager's "Share with mobile
  *  controller" is on: it keeps the `trackers` row of mobile_features true, and
  *  publishes its activities as buttons. Nothing here can turn it on.
  * ------------------------------------------------------------------------ */
 
-const TRACKER_CATEGORIES = [
-  { id: "time", name: "Time", unit: "minutes" },
-  { id: "money", name: "Money", unit: "dollars" },
-  { id: "points", name: "Points", unit: "points" },
+const TRACKER_UNITS = [
+  { id: "time", name: "Time" },
+  { id: "money", name: "Cost" },
+  { id: "occurrence", name: "Occurrence" },
 ];
+/** The topic a button or an entry belongs to when it names none: its unit's own. */
+const UNIT_TOPIC = { time: "Time", money: "Cost", occurrence: "Occurrences", points: "Points" };
+const DEFAULT_TOPICS = [{ name: "Time", unit: "time" }, { name: "Cost", unit: "money" }];
+const VAULT_PHRASE = "tracker-vault-ok";
+const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const TWO = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
 let features = { trackers: false, tasks: false };
 let featuresLoaded = false;
+let trackerTopics = [];
 let trackerButtons = [];
-let trackerToday = [];      // today's entries, for the totals in each category's heading
+let trackerToday = [];      // today's entries, for the total in each card's heading
 let trackerEntries = [];
-let formOpen = null;        // the category whose "New" form is open
+let formOpen = null;        // the topic whose "New" form is open
+let topicFormOpen = false;
+let vault = null;           // { salt, iterations, verifier } once a password has been set; else null
+let vaultKey = null;        // the key, in this page's memory only: gone when the page is closed
+
+const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+/** Money is called Cost on the phone (GMG-010): something saved under Money reads as Cost. */
+const topicName = (name) => (sameName(name, "money") ? "Cost" : String(name));
+const topicOf = (row) => topicName(row.topic || UNIT_TOPIC[row.category] || "Other");
+const locked = () => !!vault && !vaultKey;
 
 /** Today as the phone's own calendar day, so a late press does not land on tomorrow. */
 function localDay(date = new Date()) {
@@ -2242,16 +2276,164 @@ function localDay(date = new Date()) {
   return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
 }
 
-/** An amount in its own words: 15 min, 1 h 5 min, $12.99, 40 pt. */
-function amountText(category, value) {
+/** An amount in its own words: 15 min, 1 h 5 min, $51,000 (whole dollars, a comma every third figure), ×3. */
+function amountText(unit, value) {
   const n = Number(value) || 0;
-  if (category === "money") return "$" + n.toFixed(2);
-  if (category === "points") return String(Math.round(n * 100) / 100) + " pt";
+  if (unit === "money") return "$" + WHOLE.format(Math.round(n));
+  if (unit === "occurrence") return "×" + WHOLE.format(Math.round(n));
+  if (unit === "points") return TWO.format(n) + " pt";
   const whole = Math.round(n);
-  return whole >= 60 ? Math.floor(whole / 60) + " h" + (whole % 60 ? " " + (whole % 60) + " min" : "") : whole + " min";
+  return whole >= 60 ? Math.floor(whole / 60) + " h" + (whole % 60 ? " " + (whole % 60) + " min" : "") : WHOLE.format(whole) + " min";
 }
 
-const totalOf = (list, category) => list.filter((one) => one.category === category).reduce((sum, one) => sum + Number(one.amount || 0), 0);
+/** A total: the same, but a count reads as "12 times". */
+function totalText(unit, value) {
+  if (unit !== "occurrence") return amountText(unit, value);
+  const n = Math.round(Number(value) || 0);
+  return WHOLE.format(n) + (n === 1 ? " time" : " times");
+}
+
+const sumOf = (rows) => rows.reduce((sum, one) => sum + Number(one.amount || 0), 0);
+
+/* ── the password   (GMG-010) ─────────────────────────────────────────── */
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+const toB64 = (bytes) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+const fromB64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/** The key a password makes with this project's salt. Slow on purpose: that is what makes a guessed password costly. */
+async function keyFrom(password, salt, iterations) {
+  const base = await crypto.subtle.importKey("raw", textEncoder.encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: fromB64(salt), iterations, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+  );
+}
+
+/** Anything JSON, sealed: a fresh random IV in front of the ciphertext, all as one text. */
+async function sealJson(key, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, textEncoder.encode(JSON.stringify(value))));
+  const out = new Uint8Array(12 + sealed.length);
+  out.set(iv);
+  out.set(sealed, 12);
+  return toB64(out);
+}
+
+/** The same, opened. Throws on a wrong key or on anything that was changed, which is the point of AES-GCM. */
+async function openJson(key, text) {
+  const all = fromB64(text);
+  return JSON.parse(textDecoder.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, key, all.slice(12))));
+}
+
+async function loadVault() {
+  try {
+    const rows = await rest("GET", "/tracker_vault?select=*&limit=1");
+    vault = Array.isArray(rows) && rows[0] ? rows[0] : null;
+  } catch {
+    vault = null;   // the table is not there yet: a password needs topics.sql
+  }
+}
+
+/** Whether a typed password is the right one: it must open the phrase that was sealed when it was set. */
+async function unlockWith(password) {
+  if (!vault || !password) return false;
+  try {
+    const key = await keyFrom(password, vault.salt, vault.iterations);
+    if ((await openJson(key, vault.verifier)) !== VAULT_PHRASE) return false;
+    vaultKey = key;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The fields of a new row, sealed when a password is on. The readable columns then hold a
+ * placeholder, and the name, amount and topic are in `sealed`. A topic that is just the unit's own
+ * is left out, so Time and Cost rows are the same as they were before topics existed.
+ */
+async function packed(fields) {
+  const { name, amount, topic, ...rest } = fields;
+  const own = topic && !sameName(topicName(topic), UNIT_TOPIC[rest.category] || "") ? topicName(topic) : null;
+  if (vaultKey) return { ...rest, sealed: await sealJson(vaultKey, { name, amount, topic: own }), name: "•", amount: 0 };
+  return { ...rest, name, amount, ...(own ? { topic: own } : {}) };
+}
+
+async function packedTopic(name, unit) {
+  if (vaultKey) return { unit, sealed: await sealJson(vaultKey, { name }), name: "•" };
+  return { name, unit };
+}
+
+/** A row as it reads: opened if it was sealed and the key is here; marked locked if it cannot be opened. */
+async function unsealed(row) {
+  if (!row.sealed) return row;
+  if (!vaultKey) return { ...row, locked: true };
+  try {
+    return { ...row, ...(await openJson(vaultKey, row.sealed)) };
+  } catch {
+    return { ...row, locked: true };
+  }
+}
+
+/** A list from the project, or none when its table is not there yet (topics.sql not run). */
+async function optionalRows(path) {
+  try {
+    const rows = await rest("GET", path);
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The unlock card, where a screen would have shown what is sealed. */
+function drawLock(box, again) {
+  box.replaceChildren();
+  const card = element("section", "tcard");
+  card.append(element("h3", "", "Locked"));
+  card.append(element("p", "said", "These are sealed with your password. Type it to read and log them."));
+  const input = element("input");
+  input.type = "password";
+  input.placeholder = "Password";
+  input.autocomplete = "current-password";
+  const open = element("button", "", "Unlock");
+  open.type = "button";
+  const said = element("p", "said");
+  said.setAttribute("role", "status");
+  const go = async () => {
+    open.disabled = true;
+    said.textContent = "Opening…";
+    if (await unlockWith(input.value)) {
+      input.value = "";
+      again();
+    } else {
+      said.textContent = "That password is not right.";
+      said.classList.add("bad");
+      open.disabled = false;
+    }
+  };
+  open.addEventListener("click", () => void go());
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") void go(); });
+  card.append(input, open, said);
+  box.append(card);
+}
+
+/* ── topics, buttons, and logging ─────────────────────────────────────── */
+
+/** Time and Cost, then the topics made here, then any other a button or entry names (a Goal Manager activity's Points). */
+function topicList() {
+  const list = [...DEFAULT_TOPICS];
+  for (const one of trackerTopics) {
+    if (!one.locked && !list.some((x) => sameName(x.name, topicName(one.name)))) list.push({ name: topicName(one.name), unit: one.unit });
+  }
+  for (const row of [...trackerButtons, ...trackerToday, ...trackerEntries]) {
+    if (row.locked) continue;
+    const name = topicOf(row);
+    if (!list.some((x) => sameName(x.name, name))) list.push({ name, unit: row.category });
+  }
+  return list;
+}
 
 /** Which optional screens the project says this phone should show. Read once signed in; a project without the table shows none. */
 async function loadFeatures() {
@@ -2273,8 +2455,16 @@ async function loadTrackers() {
   if (!state.token) return;
   say("trackers-said", "Reading…");
   try {
-    trackerButtons = (await rest("GET", "/tracker_buttons?select=*&archived_at=is.null&order=created_at.asc")) || [];
-    trackerToday = (await rest("GET", "/tracker_entries?select=category,amount&day=eq." + localDay())) || [];
+    await loadVault();
+    if (locked()) {
+      say("trackers-said", "");
+      $("tracker-new-topic").replaceChildren();
+      drawLock($("tracker-groups"), () => void loadTrackers());
+      return;
+    }
+    trackerTopics = await Promise.all((await optionalRows("/tracker_topics?select=*&archived_at=is.null&order=created_at.asc")).map(unsealed));
+    trackerButtons = await Promise.all(((await rest("GET", "/tracker_buttons?select=*&archived_at=is.null&order=created_at.asc")) || []).map(unsealed));
+    trackerToday = await Promise.all(((await rest("GET", "/tracker_entries?select=*&day=eq." + localDay())) || []).map(unsealed));
     say("trackers-said", "");
     drawTrackers();
   } catch (error) {
@@ -2285,47 +2475,54 @@ async function loadTrackers() {
 function drawTrackers() {
   const box = $("tracker-groups");
   box.replaceChildren();
-  for (const category of TRACKER_CATEGORIES) {
-    const buttons = trackerButtons.filter((one) => one.category === category.id);
-    // Time and Money are always there to add to; Points only once it has something.
-    if (category.id === "points" && buttons.length === 0 && formOpen !== "points") continue;
-
-    const group = element("section", "tracker-group");
+  for (const topic of topicList()) {
+    const buttons = trackerButtons.filter((one) => !one.locked && sameName(topicOf(one), topic.name));
+    const card = element("section", "tcard");
     const head = element("div", "tracker-head");
-    head.append(element("h3", "", category.name));
-    const today = totalOf(trackerToday, category.id);
-    if (today > 0) head.append(element("span", "tracker-today", "Today " + amountText(category.id, today)));
-    group.append(head);
+    head.append(element("h3", "", topic.name));
+    const today = sumOf(trackerToday.filter((one) => !one.locked && sameName(topicOf(one), topic.name)));
+    if (today > 0) head.append(element("span", "tracker-today", "Today " + totalText(topic.unit, today)));
+    card.append(head);
 
     const list = element("div", "tracker-buttons");
     for (const one of buttons) {
       const press = element("button", "tracker-press");
       press.type = "button";
-      press.append(element("span", "tn", one.name), element("span", "ta", amountText(category.id, one.amount)));
-      press.setAttribute("aria-label", "Log " + one.name + ", " + amountText(category.id, one.amount));
-      press.addEventListener("click", () => void pressTracker(one, press));
+      press.append(element("span", "tn", one.name), element("span", "ta", amountText(topic.unit, one.amount)));
+      press.setAttribute("aria-label", "Log " + one.name + ", " + amountText(topic.unit, one.amount));
+      press.addEventListener("click", () => void pressTracker(one, topic, press));
       list.append(press);
     }
-    group.append(list);
+    card.append(list);
 
-    if (formOpen === category.id) group.append(newTrackerForm(category));
+    if (formOpen === topic.name) card.append(newTrackerForm(topic));
     else {
-      const open = element("button", "flat tracker-new", "+ New " + category.name.toLowerCase());
+      const open = element("button", "flat tracker-new", "+ New " + topic.name.toLowerCase());
       open.type = "button";
-      open.addEventListener("click", () => { formOpen = category.id; drawTrackers(); });
-      group.append(open);
+      open.addEventListener("click", () => { formOpen = topic.name; drawTrackers(); });
+      card.append(open);
     }
-    box.append(group);
+    box.append(card);
+  }
+
+  const more = $("tracker-new-topic");
+  more.replaceChildren();
+  if (topicFormOpen) more.append(newTopicForm());
+  else {
+    const open = element("button", "flat tracker-new", "+ New topic");
+    open.type = "button";
+    open.addEventListener("click", () => { topicFormOpen = true; drawTrackers(); });
+    more.append(open);
   }
 }
 
 /** One entry saved, for a button that was pressed. */
-async function pressTracker(one, el) {
+async function pressTracker(one, topic, el) {
   el.disabled = true;
   try {
-    await rest("POST", "/tracker_entries", { day: localDay(), category: one.category, name: one.name, amount: Number(one.amount), button_id: one.id }, "return=minimal");
-    say("trackers-said", "Saved: " + one.name + " · " + amountText(one.category, one.amount) + ".", "ok");
-    trackerToday = [...trackerToday, { category: one.category, amount: one.amount }];
+    await rest("POST", "/tracker_entries", await packed({ day: localDay(), category: topic.unit, topic: topic.name, name: one.name, amount: Number(one.amount), button_id: one.id }), "return=minimal");
+    say("trackers-said", "Saved: " + one.name + " · " + amountText(topic.unit, one.amount) + ".", "ok");
+    trackerToday = [...trackerToday, { category: topic.unit, topic: topic.name, amount: one.amount }];
     drawTrackers();
   } catch (error) {
     say("trackers-said", error.message, "bad");
@@ -2333,15 +2530,15 @@ async function pressTracker(one, el) {
   }
 }
 
-/** "New" under a category: a name and an amount, and whether it becomes a button or is only this once. */
-function newTrackerForm(category) {
+/** "New" under a topic: a name and an amount, and whether it becomes a button or is only this once. */
+function newTrackerForm(topic) {
   const form = element("div", "tracker-form");
   const name = element("input");
-  name.placeholder = "Name, e.g. " + (category.id === "money" ? "Gasoline" : "Break");
+  name.placeholder = "Name, e.g. " + (topic.unit === "money" ? "Gasoline" : topic.unit === "time" ? "Break" : "Pushups");
   name.maxLength = 80;
   name.autocomplete = "off";
   const amount = element("input");
-  amount.placeholder = category.id === "money" ? "Amount in dollars" : category.id === "time" ? "Minutes" : "Points";
+  amount.placeholder = topic.unit === "money" ? "Cost in dollars" : topic.unit === "time" ? "Minutes" : "How many (1 if blank)";
   amount.inputMode = "decimal";
   amount.autocomplete = "off";
   const keep = element("label", "check");
@@ -2356,18 +2553,21 @@ function newTrackerForm(category) {
   cancel.addEventListener("click", () => { formOpen = null; drawTrackers(); });
   save.addEventListener("click", async () => {
     const label = name.value.trim();
-    const value = Number(amount.value.replace(",", "."));
+    const blank = amount.value.trim() === "";
+    const value = blank && topic.unit === "occurrence" ? 1 : Number(amount.value.replace(",", "."));
     if (!label) return say("trackers-said", "Give it a name.", "bad");
-    if (!Number.isFinite(value) || value < 0 || amount.value.trim() === "") return say("trackers-said", "The amount is a number, such as " + (category.id === "money" ? "12.99" : "15") + ".", "bad");
+    if (!Number.isFinite(value) || value < 0 || (blank && topic.unit !== "occurrence")) {
+      return say("trackers-said", "The amount is a number, such as " + (topic.unit === "money" ? "12" : "15") + ".", "bad");
+    }
     save.disabled = true;
     try {
       let buttonId = null;
       if (box.checked) {
-        const made = await rest("POST", "/tracker_buttons", { category: category.id, name: label, amount: value, source: "phone" }, "return=representation");
+        const made = await rest("POST", "/tracker_buttons", await packed({ category: topic.unit, topic: topic.name, name: label, amount: value, source: "phone" }), "return=representation");
         buttonId = Array.isArray(made) && made[0] ? made[0].id : null;
       }
-      await rest("POST", "/tracker_entries", { day: localDay(), category: category.id, name: label, amount: value, button_id: buttonId }, "return=minimal");
-      say("trackers-said", "Saved: " + label + " · " + amountText(category.id, value) + (box.checked ? ", and kept as a button." : "."), "ok");
+      await rest("POST", "/tracker_entries", await packed({ day: localDay(), category: topic.unit, topic: topic.name, name: label, amount: value, button_id: buttonId }), "return=minimal");
+      say("trackers-said", "Saved: " + label + " · " + amountText(topic.unit, value) + (box.checked ? ", and kept as a button." : "."), "ok");
       formOpen = null;
       await loadTrackers();
     } catch (error) {
@@ -2380,44 +2580,227 @@ function newTrackerForm(category) {
   return form;
 }
 
+/** "New topic": a name and a unit. (GMG-009) */
+function newTopicForm() {
+  const form = element("section", "tcard tracker-form");
+  form.append(element("h3", "", "New topic"));
+  const name = element("input");
+  name.placeholder = "Name, e.g. Water";
+  name.maxLength = 40;
+  name.autocomplete = "off";
+  const unit = element("select", "parts");
+  unit.setAttribute("aria-label", "Unit");
+  for (const one of TRACKER_UNITS) {
+    const option = element("option", "", one.name + (one.id === "occurrence" ? " (a count of times)" : ""));
+    option.value = one.id;
+    unit.append(option);
+  }
+  const actions = element("div", "row");
+  const save = element("button", "", "Save");
+  save.type = "button";
+  const cancel = element("button", "flat", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => { topicFormOpen = false; drawTrackers(); });
+  save.addEventListener("click", async () => {
+    const label = name.value.trim();
+    if (!label) return say("trackers-said", "Give the topic a name.", "bad");
+    if (topicList().some((one) => sameName(one.name, label))) return say("trackers-said", "There is a topic with that name already.", "bad");
+    save.disabled = true;
+    try {
+      await rest("POST", "/tracker_topics", await packedTopic(label, unit.value), "return=minimal");
+      topicFormOpen = false;
+      await loadTrackers();
+      say("trackers-said", "Added the topic " + label + ".", "ok");
+    } catch (error) {
+      say("trackers-said", /SQL was not run/.test(error.message) ? "Topics need supabase/topics.sql run in the project first." : /already has this job/.test(error.message) ? "There is a topic with that name already." : error.message, "bad");
+      save.disabled = false;
+    }
+  });
+  actions.append(save, cancel);
+  form.append(name, unit, actions);
+  return form;
+}
+
 async function loadLog() {
   if (!state.token) return;
   say("log-said", "Reading…");
   try {
-    trackerEntries = (await rest("GET", "/tracker_entries?select=*&order=day.desc,at.asc&limit=1000")) || [];
-    say("log-said", trackerEntries.length === 0 ? "Nothing has been logged yet." : "");
+    await loadVault();
+    if (locked()) {
+      say("log-said", "");
+      drawLock($("log-days"), () => void loadLog());
+      return;
+    }
+    trackerTopics = await Promise.all((await optionalRows("/tracker_topics?select=*&archived_at=is.null&order=created_at.asc")).map(unsealed));
+    trackerEntries = await Promise.all(((await rest("GET", "/tracker_entries?select=*&order=day.desc,at.asc&limit=1000")) || []).map(unsealed));
+    const shut = trackerEntries.filter((one) => one.locked).length;
+    say("log-said", trackerEntries.length === 0 ? "Nothing has been logged yet." : shut > 0 ? shut + " entries could not be opened with this password." : "", shut > 0 ? "bad" : undefined);
     drawLog();
   } catch (error) {
     say("log-said", error.message, "bad");
   }
 }
 
-/** Each day, newest first: its time entries and their total, then its money entries and theirs, then the next day. */
+/** Each day, newest first, with each topic its own card: its entries, then its total. */
 function drawLog() {
   const box = $("log-days");
   box.replaceChildren();
-  const days = [...new Set(trackerEntries.map((one) => one.day))];
+  const open = trackerEntries.filter((one) => !one.locked);
+  const days = [...new Set(open.map((one) => one.day))];
+  const topics = topicList();
   for (const day of days) {
-    const entries = trackerEntries.filter((one) => one.day === day);
+    const entries = open.filter((one) => one.day === day);
     const [y, m, d] = day.split("-").map(Number);
     const section = element("section", "log-day");
     section.append(element("h3", "", new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" })));
-    for (const category of TRACKER_CATEGORIES) {
-      const own = entries.filter((one) => one.category === category.id);
+    for (const topic of topics) {
+      const own = entries.filter((one) => sameName(topicOf(one), topic.name));
       if (own.length === 0) continue;
-      const block = element("div", "log-block");
+      const card = element("div", "tcard log-card");
+      card.append(element("h4", "", topic.name));
       for (const one of own) {
         const line = element("div", "log-line");
-        line.append(element("span", "", one.name), element("span", "la", amountText(category.id, one.amount)));
-        block.append(line);
+        line.append(element("span", "", one.name), element("span", "la", amountText(topic.unit, one.amount)));
+        card.append(line);
       }
       const total = element("div", "log-line log-total");
-      total.append(element("span", "", "Total " + category.name.toLowerCase()), element("span", "la", amountText(category.id, totalOf(own, category.id))));
-      block.append(total);
-      section.append(block);
+      total.append(element("span", "", "Total " + topic.name.toLowerCase()), element("span", "la", totalText(topic.unit, sumOf(own))));
+      card.append(total);
+      section.append(card);
     }
     box.append(section);
   }
+}
+
+/* ── the password, in Settings   (GMG-010) ───────────────────────────── */
+
+/** Seal everything this phone has logged in plain, so the password covers what was there before it. */
+async function sealAll(progress) {
+  const todo = [];
+  for (const [table, kind, extra] of [["tracker_entries", "entry", ""], ["tracker_buttons", "button", "&source=eq.phone"], ["tracker_topics", "topic", ""]]) {
+    for (const row of await optionalRows("/" + table + "?select=*&sealed=is.null" + extra + "&limit=5000")) todo.push({ table, kind, row });
+  }
+  let done = 0;
+  for (let i = 0; i < todo.length; i += 8) {
+    await Promise.all(todo.slice(i, i + 8).map(async ({ table, kind, row }) => {
+      const body = kind === "topic" ? await packedTopic(row.name, row.unit) : await packed({ category: row.category, topic: row.topic, name: row.name, amount: Number(row.amount) });
+      await rest("PATCH", "/" + table + "?id=eq." + row.id, kind === "topic" ? { sealed: body.sealed, name: "•" } : { sealed: body.sealed, name: "•", amount: 0, topic: null }, "return=minimal");
+      progress(++done, todo.length);
+    }));
+  }
+  return todo.length;
+}
+
+/** The reverse: open every sealed row back to plain, and only then remove the password. Stops if any row will not open. */
+async function unsealAll(progress) {
+  const todo = [];
+  for (const table of ["tracker_entries", "tracker_buttons", "tracker_topics"]) {
+    for (const row of await optionalRows("/" + table + "?select=*&sealed=not.is.null&limit=5000")) todo.push({ table, row });
+  }
+  const plain = [];
+  for (const { table, row } of todo) {
+    const one = await unsealed(row);
+    if (one.locked) throw new Error("A row could not be opened, so the password was left on.");
+    plain.push({ table, one });
+  }
+  let done = 0;
+  for (let i = 0; i < plain.length; i += 8) {
+    await Promise.all(plain.slice(i, i + 8).map(async ({ table, one }) => {
+      const body = table === "tracker_topics" ? { name: one.name, sealed: null } : { name: one.name, amount: Number(one.amount), topic: one.topic || null, sealed: null };
+      await rest("PATCH", "/" + table + "?id=eq." + one.id, body, "return=minimal");
+      progress(++done, plain.length);
+    }));
+  }
+  return plain.length;
+}
+
+async function createVault(password, alsoSeal, progress) {
+  const salt = toB64(crypto.getRandomValues(new Uint8Array(16)));
+  const iterations = 310000;
+  const key = await keyFrom(password, salt, iterations);
+  const verifier = await sealJson(key, VAULT_PHRASE);
+  await rest("POST", "/tracker_vault", { id: 1, salt, iterations, verifier }, "return=minimal");
+  vault = { id: 1, salt, iterations, verifier };
+  vaultKey = key;
+  return alsoSeal ? sealAll(progress) : 0;
+}
+
+/** The Tracker password card in Settings: set one, unlock, lock again, or turn it off. */
+function drawVaultSettings() {
+  const box = $("vault-box");
+  box.classList.toggle("hidden", !features.trackers);
+  box.replaceChildren();
+  if (!features.trackers) return;
+  const said = element("p", "said");
+  said.setAttribute("role", "status");
+  const note = (text, tone) => { said.textContent = text; said.classList.toggle("bad", tone === "bad"); said.classList.toggle("ok", tone === "ok"); };
+  const row = element("div", "setting");
+  const state_ = vault ? (vaultKey ? "On" : "Locked") : "Not set";
+  row.append(element("span", "", "Tracker password "), element("b", "", state_));
+  box.append(row);
+
+  const field = (placeholder, auto) => {
+    const input = element("input");
+    input.type = "password";
+    input.placeholder = placeholder;
+    input.autocomplete = auto;
+    return input;
+  };
+  const actions = element("div", "row");
+  const make = (label, cls, on) => { const b = element("button", cls, label); b.type = "button"; b.addEventListener("click", () => void on(b)); actions.append(b); return b; };
+
+  if (!vault) {
+    box.append(element("p", "said", "Lock what is logged with a password you type here. It is not a key file, so it works from this phone. If it is forgotten, what it locked cannot be recovered."));
+    const one = field("New password", "new-password");
+    const two = field("The same password again", "new-password");
+    const every = element("label", "check");
+    const tick = element("input");
+    tick.type = "checkbox";
+    tick.checked = true;
+    every.append(tick, " Also lock what is already logged");
+    box.append(one, two, every);
+    make("Set the password", "", async (b) => {
+      if (one.value.length < 8) return note("Use at least 8 characters.", "bad");
+      if (one.value !== two.value) return note("The two passwords are not the same.", "bad");
+      b.disabled = true;
+      note("Making the key…");
+      try {
+        const count = await createVault(one.value, tick.checked, (n, of) => note("Locking " + n + " of " + of + "…"));
+        note("The password is on." + (count ? " " + count + " rows were locked." : ""), "ok");
+        drawVaultSettings();
+      } catch (error) {
+        note(/SQL was not run/.test(error.message) ? "A password needs supabase/topics.sql run in the project first." : error.message, "bad");
+        b.disabled = false;
+      }
+    });
+  } else if (!vaultKey) {
+    const input = field("Password", "current-password");
+    box.append(input);
+    make("Unlock", "", async (b) => {
+      b.disabled = true;
+      if (await unlockWith(input.value)) drawVaultSettings();
+      else { note("That password is not right.", "bad"); b.disabled = false; }
+    });
+  } else {
+    box.append(element("p", "said", "Unlocked until this page is closed. New entries, buttons and topics are locked as they are saved."));
+    make("Lock now", "flat", async () => { vaultKey = null; drawVaultSettings(); });
+    make("Turn the password off", "flat", async (b) => {
+      b.disabled = true;
+      note("Opening what was locked…");
+      try {
+        const count = await unsealAll((n, of) => note("Opening " + n + " of " + of + "…"));
+        await rest("DELETE", "/tracker_vault?id=eq.1", undefined, "return=minimal");
+        vault = null;
+        vaultKey = null;
+        drawVaultSettings();
+        note("The password is off. " + count + " rows were opened.", "ok");
+      } catch (error) {
+        note(error.message, "bad");
+        b.disabled = false;
+      }
+    });
+  }
+  box.append(actions, said);
 }
 
 $("trackers-refresh").addEventListener("click", () => void loadTrackers());
@@ -2670,7 +3053,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.12";
+var APP_VERSION = "2026.12.13";
 
 $("version").textContent = "v" + APP_VERSION;
 
