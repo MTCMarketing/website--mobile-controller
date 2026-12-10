@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v4";  // bumped for MBC-004
+const CACHE = "mobile-controller-shell-v5";  // bumped for GMG-008
 const APP_SHELL = [
   "./",
   "./index.html",

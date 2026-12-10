@@ -303,6 +303,26 @@
   .job-line.live { color: var(--accent); }
   button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
+  /* ── trackers (GMG-008) ── */
+  .tracker-group { margin: 0 0 20px; }
+  .tracker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .tracker-head h3 { margin: 0; font-size: 16px; }
+  .tracker-today { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tracker-buttons { display: grid; gap: 8px; margin-bottom: 8px; }
+  button.tracker-press { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 10px 16px; text-align: left; font-size: 16px; }
+  button.tracker-press .ta { font-variant-numeric: tabular-nums; opacity: .9; }
+  button.tracker-new { width: 100%; }
+  .tracker-form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .tracker-form .check { margin: 0; }
+  .log-day { margin: 0 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .log-day:last-child { border-bottom: 0; }
+  .log-day h3 { margin: 0 0 10px; font-size: 15px; }
+  .log-block { margin: 0 0 14px; }
+  .log-line { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 15px; }
+  .log-line .la { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .log-total { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-weight: 700; }
+  .log-total .la { color: var(--ink); }
+
   .hidden { display: none; }
 </style>
 </head>
@@ -325,6 +345,9 @@
       <!-- ETK-102. The count is the reason this item is worth having on a phone:
            it answers "is there anything?" without opening anything. -->
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
+      <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
+      <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers</button>
+      <button class="flat hidden" type="button" data-go="tracker-log" id="nav-tracker-log">Tracker log</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
     </nav>
@@ -423,6 +446,28 @@
     <p class="said" id="archive-said" role="status"></p>
     <ul id="archived" aria-label="Archived jobs"></ul>
   </section>
+  <!-- ── trackers   (GMG-008) ──────────────────────────────────────────
+       Buttons under their category: press one to log it. A new one can be
+       a one-off or become a button. -->
+  <section class="card hidden" id="trackers">
+    <div class="card-head">
+      <h2>Trackers</h2>
+      <button class="flat" id="trackers-refresh" type="button">Refresh</button>
+    </div>
+    <p class="said" id="trackers-said" role="status"></p>
+    <div id="tracker-groups"></div>
+  </section>
+
+  <!-- ── what was logged, by day, with totals   (GMG-008) ──────────── -->
+  <section class="card hidden" id="tracker-log">
+    <div class="card-head">
+      <h2>Tracker log</h2>
+      <button class="flat" id="log-refresh" type="button">Refresh</button>
+    </div>
+    <p class="said" id="log-said" role="status"></p>
+    <div id="log-days"></div>
+  </section>
+
   <!-- ── what has been sent here   (ETK-102) ───────────────────────── -->
   <section class="card hidden" id="alerts">
     <div class="card-head">
@@ -534,7 +579,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tracker-log"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -543,6 +588,8 @@ function show() {
   closeNav();
   // "Notifications" stays lit while one of them is open.
   const lit = where === "alert" ? "alerts" : where === "archive" ? "jobs" : where;
+  // GMG-008. Which optional screens the project turns on is read once signed in.
+  if (inside && !featuresLoaded) void loadFeatures();
   for (const item of document.querySelectorAll("#nav [data-go]")) {
     if (item.dataset.go === lit) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -627,6 +674,8 @@ function signOut(message) {
   jobs = [];
   $("list").replaceChildren();
   where = "dashboard";
+  features = { trackers: false };
+  featuresLoaded = false;
   show();
   if (message) say("login-said", message, "bad");
 }
@@ -650,7 +699,7 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", "tracker-log": "trackers" };
 
 function go(next) {
   where = next;
@@ -658,6 +707,9 @@ function go(next) {
   if (next === "jobs") void loadCampaigns().then(load);
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
+  else if (next === "trackers") { formOpen = null; void loadTrackers(); }
+  else if (next === "tracker-log") void loadLog();
+  else if (next === "dashboard") void loadFeatures();
 }
 
 for (const item of document.querySelectorAll("#nav [data-go]")) {
@@ -2138,6 +2190,216 @@ $("alerts-refresh").addEventListener("click", () => void loadAlerts());
 $("alerts-readall").addEventListener("click", () => void readAll());
 $("alerts-archived").addEventListener("click", () => { showArchived = !showArchived; confirming = null; changed(); });
 
+/* ---------------------------------------------------------------------------
+ *  Trackers.   (GMG-008)
+ *
+ *  Quickly log a cost of time or money, and watch it add up. A button is a
+ *  category, a name and an amount ("Time: Break, 15 min"; "Money: Gasoline,
+ *  $12.99"); pressing it saves an entry with the day it was pressed. New ones
+ *  can be made here, as a one-off or as a button of their own.
+ *
+ *  The screens are shown only when the Goal Manager's "Share with mobile
+ *  controller" is on: it keeps the `trackers` row of mobile_features true, and
+ *  publishes its activities as buttons. Nothing here can turn it on.
+ * ------------------------------------------------------------------------ */
+
+const TRACKER_CATEGORIES = [
+  { id: "time", name: "Time", unit: "minutes" },
+  { id: "money", name: "Money", unit: "dollars" },
+  { id: "points", name: "Points", unit: "points" },
+];
+let features = { trackers: false };
+let featuresLoaded = false;
+let trackerButtons = [];
+let trackerToday = [];      // today's entries, for the totals in each category's heading
+let trackerEntries = [];
+let formOpen = null;        // the category whose "New" form is open
+
+/** Today as the phone's own calendar day, so a late press does not land on tomorrow. */
+function localDay(date = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+}
+
+/** An amount in its own words: 15 min, 1 h 5 min, $12.99, 40 pt. */
+function amountText(category, value) {
+  const n = Number(value) || 0;
+  if (category === "money") return "$" + n.toFixed(2);
+  if (category === "points") return String(Math.round(n * 100) / 100) + " pt";
+  const whole = Math.round(n);
+  return whole >= 60 ? Math.floor(whole / 60) + " h" + (whole % 60 ? " " + (whole % 60) + " min" : "") : whole + " min";
+}
+
+const totalOf = (list, category) => list.filter((one) => one.category === category).reduce((sum, one) => sum + Number(one.amount || 0), 0);
+
+/** Which optional screens the project says this phone should show. Read once signed in; a project without the table shows none. */
+async function loadFeatures() {
+  if (!state.token) return;
+  try {
+    const rows = await rest("GET", "/mobile_features?select=feature,enabled");
+    features = { trackers: (Array.isArray(rows) ? rows : []).some((row) => row.feature === "trackers" && row.enabled === true) };
+  } catch {
+    features = { trackers: false };
+  }
+  featuresLoaded = true;
+  $("nav-trackers").classList.toggle("hidden", !features.trackers);
+  $("nav-tracker-log").classList.toggle("hidden", !features.trackers);
+}
+
+async function loadTrackers() {
+  if (!state.token) return;
+  say("trackers-said", "Reading…");
+  try {
+    trackerButtons = (await rest("GET", "/tracker_buttons?select=*&archived_at=is.null&order=created_at.asc")) || [];
+    trackerToday = (await rest("GET", "/tracker_entries?select=category,amount&day=eq." + localDay())) || [];
+    say("trackers-said", "");
+    drawTrackers();
+  } catch (error) {
+    say("trackers-said", error.message, "bad");
+  }
+}
+
+function drawTrackers() {
+  const box = $("tracker-groups");
+  box.replaceChildren();
+  for (const category of TRACKER_CATEGORIES) {
+    const buttons = trackerButtons.filter((one) => one.category === category.id);
+    // Time and Money are always there to add to; Points only once it has something.
+    if (category.id === "points" && buttons.length === 0 && formOpen !== "points") continue;
+
+    const group = element("section", "tracker-group");
+    const head = element("div", "tracker-head");
+    head.append(element("h3", "", category.name));
+    const today = totalOf(trackerToday, category.id);
+    if (today > 0) head.append(element("span", "tracker-today", "Today " + amountText(category.id, today)));
+    group.append(head);
+
+    const list = element("div", "tracker-buttons");
+    for (const one of buttons) {
+      const press = element("button", "tracker-press");
+      press.type = "button";
+      press.append(element("span", "tn", one.name), element("span", "ta", amountText(category.id, one.amount)));
+      press.setAttribute("aria-label", "Log " + one.name + ", " + amountText(category.id, one.amount));
+      press.addEventListener("click", () => void pressTracker(one, press));
+      list.append(press);
+    }
+    group.append(list);
+
+    if (formOpen === category.id) group.append(newTrackerForm(category));
+    else {
+      const open = element("button", "flat tracker-new", "+ New " + category.name.toLowerCase());
+      open.type = "button";
+      open.addEventListener("click", () => { formOpen = category.id; drawTrackers(); });
+      group.append(open);
+    }
+    box.append(group);
+  }
+}
+
+/** One entry saved, for a button that was pressed. */
+async function pressTracker(one, el) {
+  el.disabled = true;
+  try {
+    await rest("POST", "/tracker_entries", { day: localDay(), category: one.category, name: one.name, amount: Number(one.amount), button_id: one.id }, "return=minimal");
+    say("trackers-said", "Saved: " + one.name + " · " + amountText(one.category, one.amount) + ".", "ok");
+    trackerToday = [...trackerToday, { category: one.category, amount: one.amount }];
+    drawTrackers();
+  } catch (error) {
+    say("trackers-said", error.message, "bad");
+    el.disabled = false;
+  }
+}
+
+/** "New" under a category: a name and an amount, and whether it becomes a button or is only this once. */
+function newTrackerForm(category) {
+  const form = element("div", "tracker-form");
+  const name = element("input");
+  name.placeholder = "Name, e.g. " + (category.id === "money" ? "Gasoline" : "Break");
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  const amount = element("input");
+  amount.placeholder = category.id === "money" ? "Amount in dollars" : category.id === "time" ? "Minutes" : "Points";
+  amount.inputMode = "decimal";
+  amount.autocomplete = "off";
+  const keep = element("label", "check");
+  const box = element("input");
+  box.type = "checkbox";
+  keep.append(box, " Make a button of it ", element("small", "", "(leave empty for just this once)"));
+  const actions = element("div", "row");
+  const save = element("button", "", "Save");
+  save.type = "button";
+  const cancel = element("button", "flat", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => { formOpen = null; drawTrackers(); });
+  save.addEventListener("click", async () => {
+    const label = name.value.trim();
+    const value = Number(amount.value.replace(",", "."));
+    if (!label) return say("trackers-said", "Give it a name.", "bad");
+    if (!Number.isFinite(value) || value < 0 || amount.value.trim() === "") return say("trackers-said", "The amount is a number, such as " + (category.id === "money" ? "12.99" : "15") + ".", "bad");
+    save.disabled = true;
+    try {
+      let buttonId = null;
+      if (box.checked) {
+        const made = await rest("POST", "/tracker_buttons", { category: category.id, name: label, amount: value, source: "phone" }, "return=representation");
+        buttonId = Array.isArray(made) && made[0] ? made[0].id : null;
+      }
+      await rest("POST", "/tracker_entries", { day: localDay(), category: category.id, name: label, amount: value, button_id: buttonId }, "return=minimal");
+      say("trackers-said", "Saved: " + label + " · " + amountText(category.id, value) + (box.checked ? ", and kept as a button." : "."), "ok");
+      formOpen = null;
+      await loadTrackers();
+    } catch (error) {
+      say("trackers-said", error.message, "bad");
+      save.disabled = false;
+    }
+  });
+  actions.append(save, cancel);
+  form.append(name, amount, keep, actions);
+  return form;
+}
+
+async function loadLog() {
+  if (!state.token) return;
+  say("log-said", "Reading…");
+  try {
+    trackerEntries = (await rest("GET", "/tracker_entries?select=*&order=day.desc,at.asc&limit=1000")) || [];
+    say("log-said", trackerEntries.length === 0 ? "Nothing has been logged yet." : "");
+    drawLog();
+  } catch (error) {
+    say("log-said", error.message, "bad");
+  }
+}
+
+/** Each day, newest first: its time entries and their total, then its money entries and theirs, then the next day. */
+function drawLog() {
+  const box = $("log-days");
+  box.replaceChildren();
+  const days = [...new Set(trackerEntries.map((one) => one.day))];
+  for (const day of days) {
+    const entries = trackerEntries.filter((one) => one.day === day);
+    const [y, m, d] = day.split("-").map(Number);
+    const section = element("section", "log-day");
+    section.append(element("h3", "", new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" })));
+    for (const category of TRACKER_CATEGORIES) {
+      const own = entries.filter((one) => one.category === category.id);
+      if (own.length === 0) continue;
+      const block = element("div", "log-block");
+      for (const one of own) {
+        const line = element("div", "log-line");
+        line.append(element("span", "", one.name), element("span", "la", amountText(category.id, one.amount)));
+        block.append(line);
+      }
+      const total = element("div", "log-line log-total");
+      total.append(element("span", "", "Total " + category.name.toLowerCase()), element("span", "la", amountText(category.id, totalOf(own, category.id))));
+      block.append(total);
+      section.append(block);
+    }
+    box.append(section);
+  }
+}
+
+$("trackers-refresh").addEventListener("click", () => void loadTrackers());
+$("log-refresh").addEventListener("click", () => void loadLog());
+
 /* ── installing it, and opening without the network   (ETK-092) ───── */
 
 let installPrompt = null;
@@ -2199,7 +2461,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.10";
+var APP_VERSION = "2026.12.11";
 
 $("version").textContent = "v" + APP_VERSION;
 
