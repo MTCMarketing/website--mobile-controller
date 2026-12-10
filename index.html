@@ -314,6 +314,14 @@
   button.tracker-new { width: 100%; }
   .tracker-form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .tracker-form .check { margin: 0; }
+  /* ── tasks (GMG-008) ── */
+  button.task-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-align: left; font-weight: 500; }
+  button.task-row .tick { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 50%; color: #fff; font-size: 15px; font-weight: 800; }
+  button.task-row.is-done .tick { border-color: var(--ok); background: var(--ok); }
+  button.task-row.is-done .tname { text-decoration: line-through; color: var(--muted); }
+  button.task-row .tbody { display: grid; gap: 2px; min-width: 0; }
+  button.task-row .tname { font-size: 16px; overflow-wrap: anywhere; }
+  button.task-row .tmeta { color: var(--muted); font-size: 12.5px; font-weight: 400; }
   .log-day { margin: 0 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
   .log-day:last-child { border-bottom: 0; }
   .log-day h3 { margin: 0 0 10px; font-size: 15px; }
@@ -348,6 +356,7 @@
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
       <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers</button>
       <button class="flat hidden" type="button" data-go="tracker-log" id="nav-tracker-log">Tracker log</button>
+      <button class="flat hidden" type="button" data-go="tasks" id="nav-tasks">Tasks</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
     </nav>
@@ -456,6 +465,17 @@
     </div>
     <p class="said" id="trackers-said" role="status"></p>
     <div id="tracker-groups"></div>
+  </section>
+
+  <!-- ── tasks, recurring and once   (GMG-008) ─────────────────────── -->
+  <section class="card hidden" id="tasks">
+    <div class="card-head">
+      <h2>Tasks</h2>
+      <button class="flat" id="tasks-refresh" type="button">Refresh</button>
+    </div>
+    <p class="said" id="tasks-said" role="status"></p>
+    <div id="task-groups"></div>
+    <div id="task-new-wrap"></div>
   </section>
 
   <!-- ── what was logged, by day, with totals   (GMG-008) ──────────── -->
@@ -579,7 +599,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tracker-log"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tracker-log", "tasks"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -674,7 +694,7 @@ function signOut(message) {
   jobs = [];
   $("list").replaceChildren();
   where = "dashboard";
-  features = { trackers: false };
+  features = { trackers: false, tasks: false };
   featuresLoaded = false;
   show();
   if (message) say("login-said", message, "bad");
@@ -699,7 +719,7 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", "tracker-log": "trackers" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", "tracker-log": "trackers", tasks: "dashboard" };
 
 function go(next) {
   where = next;
@@ -709,6 +729,7 @@ function go(next) {
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
   else if (next === "trackers") { formOpen = null; void loadTrackers(); }
   else if (next === "tracker-log") void loadLog();
+  else if (next === "tasks") { taskFormOpen = false; void loadTasks(); }
   else if (next === "dashboard") void loadFeatures();
 }
 
@@ -2208,7 +2229,7 @@ const TRACKER_CATEGORIES = [
   { id: "money", name: "Money", unit: "dollars" },
   { id: "points", name: "Points", unit: "points" },
 ];
-let features = { trackers: false };
+let features = { trackers: false, tasks: false };
 let featuresLoaded = false;
 let trackerButtons = [];
 let trackerToday = [];      // today's entries, for the totals in each category's heading
@@ -2237,13 +2258,15 @@ async function loadFeatures() {
   if (!state.token) return;
   try {
     const rows = await rest("GET", "/mobile_features?select=feature,enabled");
-    features = { trackers: (Array.isArray(rows) ? rows : []).some((row) => row.feature === "trackers" && row.enabled === true) };
+    const on = (name) => (Array.isArray(rows) ? rows : []).some((row) => row.feature === name && row.enabled === true);
+    features = { trackers: on("trackers"), tasks: on("tasks") };
   } catch {
-    features = { trackers: false };
+    features = { trackers: false, tasks: false };
   }
   featuresLoaded = true;
   $("nav-trackers").classList.toggle("hidden", !features.trackers);
   $("nav-tracker-log").classList.toggle("hidden", !features.trackers);
+  $("nav-tasks").classList.toggle("hidden", !features.tasks);
 }
 
 async function loadTrackers() {
@@ -2400,6 +2423,192 @@ function drawLog() {
 $("trackers-refresh").addEventListener("click", () => void loadTrackers());
 $("log-refresh").addEventListener("click", () => void loadLog());
 
+/* ---------------------------------------------------------------------------
+ *  Tasks.   (GMG-008)
+ *
+ *  Things to do, recurring or once, ticked off from the phone. Some are made
+ *  here; some are published by the Goal Manager (its recurring and dated goals).
+ *  A recurring task is done per day, so it is there again tomorrow; a one-off is
+ *  done once. Pressing a task toggles it, because a tick by accident should be
+ *  one press to take back.
+ * ------------------------------------------------------------------------ */
+
+let tasks = [];
+let taskDone = [];
+let taskFormOpen = false;
+const TASK_DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Every day", "Weekdays", or the days named. */
+function taskDays(days) {
+  const set = [...new Set(days)].sort();
+  if (set.length === 7) return "Every day";
+  if (set.join() === "1,2,3,4,5") return "Weekdays";
+  return set.map((d) => TASK_DAY_NAMES[d]).join(", ");
+}
+
+const at12h = (time) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(time || "");
+  if (!m) return "";
+  const h = Number(m[1]);
+  return (h % 12 || 12) + ":" + m[2] + (h < 12 ? " AM" : " PM");
+};
+
+/** Where a task stands on a day: due then, finished then, or for later. */
+function taskStand(task, day) {
+  const dow = new Date(day + "T12:00:00").getDay();
+  const marks = taskDone.filter((one) => one.task_id === task.id);
+  if (task.kind === "recurring") {
+    const doneToday = marks.some((one) => one.day === day);
+    return { due: Array.isArray(task.days) && task.days.includes(dow), done: doneToday, later: false };
+  }
+  const finished = marks.length > 0;
+  const doneToday = marks.some((one) => one.day === day);
+  const dueNow = !task.due_day || task.due_day <= day;
+  return { due: !finished && dueNow, done: doneToday, later: !finished && !dueNow };
+}
+
+async function loadTasks() {
+  if (!state.token) return;
+  say("tasks-said", "Reading…");
+  try {
+    tasks = (await rest("GET", "/tasks?select=*&archived_at=is.null&order=created_at.asc")) || [];
+    taskDone = (await rest("GET", "/task_done?select=task_id,day&order=day.desc&limit=5000")) || [];
+    say("tasks-said", tasks.length === 0 ? "No tasks yet. Add one below, or share them from the Goal Manager." : "");
+    drawTasks();
+  } catch (error) {
+    say("tasks-said", error.message, "bad");
+  }
+}
+
+function taskRow(task, day, standing) {
+  const row = element("button", "task-row" + (standing.done ? " is-done" : ""));
+  row.type = "button";
+  row.setAttribute("aria-pressed", standing.done ? "true" : "false");
+  const tick = element("span", "tick", standing.done ? "✓" : "");
+  const body = element("span", "tbody");
+  body.append(element("span", "tname", task.name));
+  const meta = [
+    task.kind === "recurring" ? taskDays(task.days || []) : task.due_day ? "Due " + new Date(task.due_day + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" }) : "",
+    at12h(task.due_time),
+    task.list_name,
+  ].filter(Boolean).join(" · ");
+  if (meta) body.append(element("span", "tmeta", meta));
+  row.append(tick, body);
+  row.addEventListener("click", () => void toggleTask(task, day, standing, row));
+  return row;
+}
+
+function drawTasks() {
+  const day = localDay();
+  const box = $("task-groups");
+  box.replaceChildren();
+  const today = [];
+  const later = [];
+  for (const task of tasks) {
+    const stand = taskStand(task, day);
+    if (stand.due || stand.done) today.push([task, stand]);
+    else if (task.kind === "once" && stand.later) later.push([task, stand]);
+  }
+  // not yet done first, so what is left is what is on top
+  today.sort((a, b) => Number(a[1].done) - Number(b[1].done));
+
+  const section = (title, rows, empty) => {
+    const group = element("section", "tracker-group");
+    const head = element("div", "tracker-head");
+    head.append(element("h3", "", title));
+    if (title === "Today" && rows.length > 0) {
+      head.append(element("span", "tracker-today", rows.filter(([, s]) => s.done).length + " of " + rows.length + " done"));
+    }
+    group.append(head);
+    const list = element("div", "tracker-buttons");
+    if (rows.length === 0 && empty) list.append(element("p", "said", empty));
+    for (const [task, stand] of rows) list.append(taskRow(task, day, stand));
+    group.append(list);
+    box.append(group);
+  };
+  section("Today", today, "Nothing is due today.");
+  if (later.length > 0) section("Later", later, "");
+
+  const form = $("task-new-wrap");
+  form.replaceChildren();
+  if (taskFormOpen) form.append(newTaskForm());
+  else {
+    const open = element("button", "flat tracker-new", "+ New task");
+    open.type = "button";
+    open.addEventListener("click", () => { taskFormOpen = true; drawTasks(); });
+    form.append(open);
+  }
+}
+
+/** Tick or un-tick. A recurring task is ticked for the day; a one-off is ticked once and cleared in full. */
+async function toggleTask(task, day, standing, el) {
+  el.disabled = true;
+  try {
+    if (standing.done) {
+      await rest("DELETE", "/task_done?task_id=eq." + task.id + (task.kind === "recurring" ? "&day=eq." + day : ""), undefined, "return=minimal");
+      taskDone = taskDone.filter((one) => !(one.task_id === task.id && (task.kind !== "recurring" || one.day === day)));
+    } else {
+      await rest("POST", "/task_done", { task_id: task.id, day }, "return=minimal");
+      taskDone = [{ task_id: task.id, day }, ...taskDone];
+    }
+    say("tasks-said", "");
+    drawTasks();
+  } catch (error) {
+    say("tasks-said", error.message, "bad");
+    el.disabled = false;
+  }
+}
+
+function newTaskForm() {
+  const form = element("div", "tracker-form");
+  const name = element("input");
+  name.placeholder = "What needs doing";
+  name.maxLength = 120;
+  name.autocomplete = "off";
+  const repeat = element("select", "parts");
+  for (const [value, label] of [["once", "Just once"], ["every", "Every day"], ["weekdays", "Weekdays (Mon to Fri)"]]) {
+    const option = element("option", "", label);
+    option.value = value;
+    repeat.append(option);
+  }
+  const date = element("input");
+  date.type = "date";
+  date.setAttribute("aria-label", "Due date (optional)");
+  repeat.addEventListener("change", () => { date.classList.toggle("hidden", repeat.value !== "once"); });
+  const actions = element("div", "row");
+  const save = element("button", "", "Save");
+  save.type = "button";
+  const cancel = element("button", "flat", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => { taskFormOpen = false; drawTasks(); });
+  save.addEventListener("click", async () => {
+    const label = name.value.trim();
+    if (!label) return say("tasks-said", "Give it a name.", "bad");
+    save.disabled = true;
+    const recurring = repeat.value !== "once";
+    try {
+      await rest("POST", "/tasks", {
+        name: label,
+        kind: recurring ? "recurring" : "once",
+        days: repeat.value === "every" ? [0, 1, 2, 3, 4, 5, 6] : repeat.value === "weekdays" ? [1, 2, 3, 4, 5] : [],
+        due_day: !recurring && date.value ? date.value : null,
+        source: "phone",
+      }, "return=minimal");
+      taskFormOpen = false;
+      await loadTasks();
+      say("tasks-said", "Added: " + label + ".", "ok");
+    } catch (error) {
+      say("tasks-said", error.message, "bad");
+      save.disabled = false;
+    }
+  });
+  actions.append(save, cancel);
+  form.append(name, repeat, date, actions);
+  return form;
+}
+
+$("tasks-refresh").addEventListener("click", () => void loadTasks());
+
 /* ── installing it, and opening without the network   (ETK-092) ───── */
 
 let installPrompt = null;
@@ -2461,7 +2670,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.11";
+var APP_VERSION = "2026.12.12";
 
 $("version").textContent = "v" + APP_VERSION;
 
