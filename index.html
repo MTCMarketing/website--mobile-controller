@@ -170,7 +170,13 @@
   }
   .job-head .line { display: flex; align-items: center; gap: 8px; }
   .job-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
-  .job-head .mach { flex: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .job-head .mach { flex: none; padding: 1px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-size: 13px; font-weight: 700; }
+  /* ETK-MBC-004. What it is doing, top right: green while it scrapes, blue while it verifies or moves data, amber on a captcha, quiet when idle. */
+  .job-head .doing { flex: none; padding: 1px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .job-head .doing[data-tone="running"] { color: var(--ok); border-color: var(--ok); background: var(--done-bg); }
+  .job-head .doing[data-tone="verifying"] { color: var(--accent); border-color: var(--accent); }
+  .job-head .doing[data-tone="blocked"] { color: var(--warn); border-color: var(--warn); }
+  .job-head .doing[data-tone="idle"] { opacity: .75; }
   .job-head .chev { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform .15s; }
   li.job[data-open="true"] .chev { transform: rotate(180deg); }
   .job-head .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
@@ -1186,6 +1192,22 @@ function draw() {
   }
 }
 
+const DOING_PHASE = { 1: "Committing", 2: "Downloading", 3: "Ingesting" };
+
+/**
+ * What a job is doing right now, in one word and a tone: the scrape, the verify, a captcha that is waiting, data on its way to the
+ * planner (a phase that is moving), or nothing.   (ETK-MBC-004)
+ */
+function doingOf(job) {
+  const work = workOf(job);
+  if (work === "waiting for a captcha") return ["Captcha", "blocked"];
+  if (work === "scraping") return ["Scraping", "running"];
+  if (work === "verifying") return ["Verifying", "verifying"];
+  const moving = progressOf(job).find((r) => r.state === "running" && !(Date.now() - Date.parse(r.updated) > STALLED_MS));
+  if (moving) return [DOING_PHASE[moving.phase] || "Working", "verifying"];
+  return ["Idle", "idle"];
+}
+
 /**
  * A job's head: what is left when it is folded.   (MBC-003 6.1)
  *
@@ -1204,9 +1226,14 @@ function jobHead(job, row) {
   const line = element("span", "line");
   const chev = element("span", "chev");
   chev.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  /* ETK-MBC-004. Machine first, at the far left, then the job's number; what the job is doing is the badge at the top right. */
+  const [doing, tone] = doingOf(job);
+  const badge = element("span", "doing", doing);
+  badge.dataset.tone = tone;
   line.append(
-    element("span", "name", (jobFinished(job) ? "✓ " : "") + (campaignOf(job) || "Job " + job.id)),
     element("span", "mach", job.machine),
+    element("span", "name", (jobFinished(job) ? "✓ " : "") + "Job " + job.id),
+    badge,
     chev,
   );
 
@@ -1277,7 +1304,14 @@ const ACTION_WORDS = {
   // SPT-092: the machine commits the job's data to GitHub; its progress shows in More (phase 1)
   "commit-scrapes": ["commit of the scrape data", "The commit of the scrape data"],
   "commit-verified": ["commit of the verified data", "The commit of the verified data"],
+  // ETK-MBC-004: phases 2 and 3. They run on the planner's computer, where the local database is, so these go to ITS device, not the machine's.
+  "ingest-scrapes": ["pull and ingest of the scrape data", "The pull and ingest of the scrape data"],
+  "ingest-verified": ["pull and ingest of the verified data", "The pull and ingest of the verified data"],
 };
+
+/** The device of the planner's computer, named in the PWA's Users list the way a machine's is. Phases 2 and 3 are asked of it. */
+const PLANNER_DEVICE = "planner";
+const goesToPlanner = (action) => action === "ingest-scrapes" || action === "ingest-verified";
 
 async function deviceOf(machine) {
   const response = await fetch(
@@ -1296,6 +1330,10 @@ async function deviceOf(machine) {
     row && typeof row.sub_id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(row.sub_id) &&
     typeof row.label === "string" && row.label.trim().toLowerCase() === wanted);
   if (!found) {
+    // ETK-MBC-004: the planner's computer is asked for phases 2 and 3, and it needs a device of its own, named the same way
+    if (wanted === PLANNER_DEVICE) {
+      throw new Error("No device is named PLANNER in the PWA. On the planner's computer, open the PWA, then in its Users list choose that computer's device and press \"Name it\" PLANNER; the push trigger runs there too (machines/push-trigger/ingest-actions.js).");
+    }
     throw new Error("No device is named " + machine.toUpperCase() + " in the PWA (open its Users list, choose the machine's device and press \"Name it\").");
   }
   return found.sub_id;
@@ -1325,9 +1363,11 @@ async function send(job, action, split) {
   const [what, said] = ACTION_WORDS[action];
   busy = keyOf(job);
   draw();
-  say("act-said", said + " is being sent to " + job.machine + "…");
+  const toPlanner = goesToPlanner(action);
+  const target = toPlanner ? "the planner's computer" : job.machine;
+  say("act-said", said + " is being sent to " + target + "…");
   try {
-    const device = await deviceOf(job.machine);
+    const device = await deviceOf(toPlanner ? PLANNER_DEVICE : job.machine);
     const response = await api("/functions/v1/push", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1349,11 +1389,11 @@ async function send(job, action, split) {
     const sent = Number(body.sent) || 0;
     const failed = Number(body.failed) || 0;
     if (sent < 1 || failed > 0) {
-      throw new Error("The " + what + " did not reach " + job.machine + "'s device: sent " + sent + ", failed " + failed + ". It was not sent another way.");
+      throw new Error("The " + what + " did not reach " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + ": sent " + sent + ", failed " + failed + ". It was not sent another way.");
     }
     const inParts = action === "start-verify" && split > 1 ? " in " + split + " parts" : "";
-    say("act-said", said + inParts + " was sent to " + job.machine + "'s device by push; the job's status follows below.", "ok");
-    window.setTimeout(() => void load(), 4000);
+    say("act-said", said + inParts + " was sent to " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + " by push; " + (toPlanner ? "its progress follows in More." : "the job's status follows below."), "ok");
+    window.setTimeout(() => void (toPlanner ? loadProgress() : load()), 4000);
   } catch (error) {
     say("act-said", "The " + what + " could not be sent: " + error.message, "bad");
   } finally {
@@ -1532,10 +1572,24 @@ function more(job, subject) {
       }
       if (p.message) wrap.append(element("code", "", p.message));
       if (when(p.updated)) wrap.append(element("span", "", " " + when(p.updated)));
-      if (p.phase === 1 && p.state === "done") {
-        wrap.append(element("p", "job-line", "Committed: the planner on the computer with the local server pulls and ingests it."));
-      }
       box.append(wrap);
+    }
+    /* ETK-MBC-004. The way past phase 1. A commit puts the data on GitHub; pulling it down and ingesting it happens on the planner's computer, which does
+       it by itself while its Jobs screen is open. Here it can be asked for, so a committed job is not a dead end: the button is shown when the data is
+       committed and not in, or a later phase failed or went quiet, and not while a phase is moving. */
+    const quiet = !!p && p.state === "running" && !(Date.now() - Date.parse(p.updated) > STALLED_MS);
+    const committed = !!p && p.phase === 1 && p.state === "done";
+    const needsHelp = !!p && (p.state === "failed" || (p.state === "running" && !quiet) || committed);
+    if (!state.complete && needsHelp) {
+      const label = p.state === "failed" || (p.state === "running" && !quiet) ? "Try the pull and ingest again" : "Pull and ingest";
+      const ingest = button(label, "", () => void send(job, kind === "scrape" ? "ingest-scrapes" : "ingest-verified"), label + ": " + (kind === "scrape" ? "scrape" : "verified") + " data of " + subject);
+      const askRow = element("div", "row acts");
+      askRow.dataset.ingest = kind;
+      askRow.append(ingest);
+      box.append(askRow);
+      box.append(element("p", "job-line", committed
+        ? "Committed. The next two steps, download and ingest, run on the planner's computer. They start by themselves when its Jobs screen is open; this asks it to now."
+        : "That step did not finish. This asks the planner's computer to start it again."));
     }
   }
   return box;
@@ -2145,7 +2199,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.09";
+var APP_VERSION = "2026.12.10";
 
 $("version").textContent = "v" + APP_VERSION;
 
