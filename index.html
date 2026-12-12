@@ -343,6 +343,15 @@
   .log-total .la { color: var(--ink); }
 
   .hidden { display: none; }
+
+  /* GMG-013. The switch at the foot of the trackers screen, and what it brings
+     out. Delete is said twice before it happens. */
+  .edit-switch { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .edit-switch small { display: block; margin-top: 6px; color: var(--muted); }
+  .tracker-edit { margin-left: auto; padding: 4px 10px; font-size: 13px; }
+  button.tracker-press.is-editing { opacity: 0.85; }
+  button.danger { color: var(--bad); }
+  button.danger.armed { background: var(--bad); color: #fff; }
 </style>
 </head>
 <body>
@@ -365,8 +374,8 @@
            it answers "is there anything?" without opening anything. -->
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
-      <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers</button>
-      <button class="flat hidden" type="button" data-go="tasks" id="nav-tasks">Tasks</button>
+      <!-- GMG-012. Trackers and tasks are one screen, so they are one way in. -->
+      <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers &amp; tasks</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
     </nav>
@@ -473,8 +482,9 @@
   <section class="plain hidden" id="trackers">
     <!-- GMG-011. The buttons and the log are one screen; this switch is the way between them. -->
     <div class="card-head">
-      <div class="tabs" role="tablist" aria-label="Trackers">
+      <div class="tabs" role="tablist" aria-label="Trackers and tasks">
         <button type="button" role="tab" id="tab-trackers" aria-selected="true" aria-controls="pane-trackers">Trackers</button>
+        <button type="button" role="tab" id="tab-tasks" aria-selected="false" aria-controls="pane-tasks">Tasks</button>
         <button type="button" role="tab" id="tab-log" aria-selected="false" aria-controls="pane-log">Tracker log</button>
       </div>
       <button class="flat" id="trackers-refresh" type="button">Refresh</button>
@@ -484,22 +494,26 @@
       <div id="tracker-groups"></div>
       <div id="tracker-new-topic"></div>
     </div>
+    <!-- GMG-012. Tasks, which had a screen of their own and the same shape as
+         this one: a list under a heading, and a form to add to it. -->
+    <div id="pane-tasks" class="hidden" role="tabpanel" aria-labelledby="tab-tasks">
+      <p class="said" id="tasks-said" role="status"></p>
+      <div id="task-groups"></div>
+      <div id="task-new-wrap"></div>
+    </div>
     <div id="pane-log" class="hidden" role="tabpanel" aria-labelledby="tab-log">
       <p class="said" id="log-said" role="status"></p>
       <div id="log-days"></div>
     </div>
+    <!-- GMG-013. Changing and removing live behind a switch, because this
+         screen is pressed quickly and often: a stray tap should log a pushup,
+         never delete the topic it is under. -->
+    <div class="edit-switch">
+      <label class="check"><input type="checkbox" id="tracker-edit"> Edit and delete</label>
+      <small id="tracker-edit-hint" class="hidden">Pick a topic, a button or a logged value to change or remove it.</small>
+    </div>
   </section>
 
-  <!-- ── tasks, recurring and once   (GMG-008) ─────────────────────── -->
-  <section class="card hidden" id="tasks">
-    <div class="card-head">
-      <h2>Tasks</h2>
-      <button class="flat" id="tasks-refresh" type="button">Refresh</button>
-    </div>
-    <p class="said" id="tasks-said" role="status"></p>
-    <div id="task-groups"></div>
-    <div id="task-new-wrap"></div>
-  </section>
 
   <!-- ── what has been sent here   (ETK-102) ───────────────────────── -->
   <section class="card hidden" id="alerts">
@@ -612,7 +626,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "tasks"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -732,12 +746,14 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", tasks: "dashboard" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard" };
 
 function go(next) {
   // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
   if (next === "tracker-log") { trackerTab = "log"; next = "trackers"; }
-  // The menu item opens the buttons: that is what it is pressed for. The log is one press away.
+  // GMG-012. Tasks are a side of the same screen now; the old name still lands on it.
+  else if (next === "tasks") { trackerTab = "tasks"; next = "trackers"; }
+  // The menu item opens the buttons: that is what it is pressed for. The rest is one press away.
   else if (next === "trackers") trackerTab = "trackers";
   where = next;
   show();
@@ -745,7 +761,6 @@ function go(next) {
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
   else if (next === "trackers") { formOpen = null; showTrackerTab(trackerTab); }
-  else if (next === "tasks") { taskFormOpen = false; void loadTasks(); }
   else if (next === "settings") void (async () => { if (!featuresLoaded) await loadFeatures(); await loadVault(); drawVaultSettings(); })();
   else if (next === "dashboard") void loadFeatures();
 }
@@ -2453,8 +2468,12 @@ async function loadFeatures() {
     features = { trackers: false, tasks: false };
   }
   featuresLoaded = true;
-  $("nav-trackers").classList.toggle("hidden", !features.trackers);
-  $("nav-tasks").classList.toggle("hidden", !features.tasks);
+  // GMG-012. One way in to one screen: it is there if either side of it is,
+  // and each side's own tab follows its own switch.
+  $("nav-trackers").classList.toggle("hidden", !features.trackers && !features.tasks);
+  $("tab-trackers").classList.toggle("hidden", !features.trackers);
+  $("tab-log").classList.toggle("hidden", !features.trackers);
+  $("tab-tasks").classList.toggle("hidden", !features.tasks);
 }
 
 async function loadTrackers() {
@@ -2488,7 +2507,12 @@ function drawTrackers() {
     head.append(element("h3", "", topic.name));
     const today = sumOf(trackerToday.filter((one) => !one.locked && sameName(topicOf(one), topic.name)));
     if (today > 0) head.append(element("span", "tracker-today", "Today " + totalText(topic.unit, today)));
+    // GMG-013. The way into changing this topic, when the switch is on.
+    if (trackerEdit) head.append(editOpener(topic.name, "topic:" + topic.id, drawTrackers));
     card.append(head);
+    if (trackerEdit && editingThing === "topic:" + topic.id) {
+      card.append(editForm({ name: topic.name, onSave: (label) => saveTopic(topic, label), onDelete: () => removeTopic(topic) }));
+    }
 
     const list = element("div", "tracker-buttons");
     for (const one of buttons) {
@@ -2496,8 +2520,23 @@ function drawTrackers() {
       press.type = "button";
       press.append(element("span", "tn", one.name), element("span", "ta", amountText(topic.unit, one.amount)));
       press.setAttribute("aria-label", "Log " + one.name + ", " + amountText(topic.unit, one.amount));
-      press.addEventListener("click", () => void pressTracker(one, topic, press));
+      // GMG-013. With the switch on, a press opens the button instead of logging it.
+      if (trackerEdit) {
+        press.classList.add("is-editing");
+        press.addEventListener("click", () => { editingThing = "button:" + one.id; drawTrackers(); });
+      } else {
+        press.addEventListener("click", () => void pressTracker(one, topic, press));
+      }
       list.append(press);
+      if (trackerEdit && editingThing === "button:" + one.id) {
+        list.append(editForm({
+          name: one.name,
+          amount: one.amount,
+          unit: topic.unit,
+          onSave: (label, value) => saveButton(one, topic, label, value),
+          onDelete: () => removeButton(one),
+        }));
+      }
     }
     card.append(list);
 
@@ -2667,7 +2706,18 @@ function drawLog() {
       for (const one of own) {
         const line = element("div", "log-line");
         line.append(element("span", "", one.name), element("span", "la", amountText(topic.unit, one.amount)));
+        // GMG-013. A logged value can simply be wrong; the switch is how it is put right.
+        if (trackerEdit) line.append(editOpener(one.name, "entry:" + one.id, drawLog));
         card.append(line);
+        if (trackerEdit && editingThing === "entry:" + one.id) {
+          card.append(editForm({
+            name: one.name,
+            amount: one.amount,
+            unit: topic.unit,
+            onSave: (label, value) => saveEntry(one, topic, label, value),
+            onDelete: () => removeEntry(one),
+          }));
+        }
       }
       const total = element("div", "log-line log-total");
       total.append(element("span", "", "Total " + topic.name.toLowerCase()), element("span", "la", totalText(topic.unit, sumOf(own))));
@@ -2810,21 +2860,219 @@ function drawVaultSettings() {
 }
 
 /** Show one side of the Trackers screen, and read what it needs. */
+const TRACKER_TABS = ["trackers", "tasks", "log"];
+
 function showTrackerTab(tab) {
-  trackerTab = tab === "log" ? "log" : "trackers";
-  const log = trackerTab === "log";
-  $("tab-trackers").setAttribute("aria-selected", log ? "false" : "true");
-  $("tab-log").setAttribute("aria-selected", log ? "true" : "false");
-  $("pane-trackers").classList.toggle("hidden", log);
-  $("pane-log").classList.toggle("hidden", !log);
+  trackerTab = TRACKER_TABS.includes(tab) ? tab : "trackers";
+  /* GMG-012. Trackers and tasks are switched on separately, so the side asked
+     for may not be there at all. Fall to one that is, rather than show a pane
+     with nothing in it and no way out. */
+  if ($("tab-" + trackerTab).classList.contains("hidden")) {
+    trackerTab = TRACKER_TABS.find((name) => !$("tab-" + name).classList.contains("hidden")) || "trackers";
+  }
+  for (const name of TRACKER_TABS) {
+    const on = trackerTab === name;
+    $("tab-" + name).setAttribute("aria-selected", on ? "true" : "false");
+    $("pane-" + name).classList.toggle("hidden", !on);
+  }
   say("trackers-said", "");
-  if (log) void loadLog();
+  refreshTrackerTab();
+}
+
+/** Read whichever side is showing. */
+function refreshTrackerTab() {
+  if (trackerTab === "log") void loadLog();
+  else if (trackerTab === "tasks") { taskFormOpen = false; void loadTasks(); }
   else void loadTrackers();
 }
 
-$("tab-trackers").addEventListener("click", () => showTrackerTab("trackers"));
-$("tab-log").addEventListener("click", () => showTrackerTab("log"));
-$("trackers-refresh").addEventListener("click", () => (trackerTab === "log" ? void loadLog() : void loadTrackers()));
+for (const name of TRACKER_TABS) $("tab-" + name).addEventListener("click", () => showTrackerTab(name));
+$("trackers-refresh").addEventListener("click", refreshTrackerTab);
+
+/* ---------------------------------------------------------------------------
+ *  Changing and removing what is tracked.   (GMG-013)
+ *
+ *  Editing is behind a switch because this screen is pressed quickly and
+ *  often. With it off a tap logs a pushup and nothing here can destroy
+ *  anything; with it on, a tap opens the thing instead of using it.
+ *
+ *  Removing is an archive wherever the table has one: a topic or a button is
+ *  marked archived_at and stops being read, so a press already logged under it
+ *  stays true. A logged value has no such column and a wrong number in a log
+ *  is not history worth keeping, so that one is really deleted.
+ *
+ *  Renaming a topic carries its buttons and its entries with it, because they
+ *  point at a topic by NAME rather than by id. A sealed row cannot be matched
+ *  by the project, so they are read, opened here, and written back.
+ * ------------------------------------------------------------------------ */
+
+let trackerEdit = false;
+/** Which one thing is open: "topic:<id>", "button:<id>" or "entry:<id>". */
+let editingThing = null;
+
+function setTrackerEdit(on) {
+  trackerEdit = on;
+  editingThing = null;
+  $("tracker-edit-hint").classList.toggle("hidden", !on);
+  say(trackerTab === "log" ? "log-said" : "trackers-said", "");
+  if (trackerTab === "log") drawLog();
+  else drawTrackers();
+}
+
+$("tracker-edit").addEventListener("change", (event) => setTrackerEdit(event.target.checked));
+
+/** The small "Edit" beside a thing, which opens it. */
+function editOpener(name, key, redraw) {
+  const edit = element("button", "flat tracker-edit", "Edit");
+  edit.type = "button";
+  edit.setAttribute("aria-label", "Edit " + name);
+  edit.addEventListener("click", () => { editingThing = key; redraw(); });
+  return edit;
+}
+
+/**
+ * What a thing opens into: its name, its amount where it has one, and the
+ * three ways out. Delete arms itself first, so the one irreversible button on
+ * the screen cannot be hit by accident on a phone.
+ */
+function editForm({ name, amount, unit, onSave, onDelete }) {
+  const said = trackerTab === "log" ? "log-said" : "trackers-said";
+  const form = element("div", "tracker-form");
+  const nameBox = element("input");
+  nameBox.value = name;
+  nameBox.maxLength = 80;
+  nameBox.autocomplete = "off";
+  nameBox.setAttribute("aria-label", "Name");
+  form.append(nameBox);
+
+  let amountBox = null;
+  if (amount !== undefined) {
+    amountBox = element("input");
+    amountBox.value = String(amount);
+    amountBox.inputMode = "decimal";
+    amountBox.autocomplete = "off";
+    amountBox.setAttribute("aria-label", unit === "money" ? "Cost in dollars" : unit === "time" ? "Minutes" : "How many");
+    form.append(amountBox);
+  }
+
+  const actions = element("div", "row");
+  const save = element("button", "", "Save");
+  save.type = "button";
+  const remove = element("button", "flat danger", "Delete");
+  remove.type = "button";
+  const cancel = element("button", "flat", "Cancel");
+  cancel.type = "button";
+
+  const busyUntil = (work) => async () => {
+    save.disabled = remove.disabled = true;
+    try {
+      await work();
+    } catch (error) {
+      say(said, error.message, "bad");
+      save.disabled = remove.disabled = false;
+    }
+  };
+
+  save.addEventListener("click", busyUntil(async () => {
+    const label = nameBox.value.trim();
+    if (!label) throw new Error("Give it a name.");
+    let value;
+    if (amountBox) {
+      value = Number(amountBox.value.trim() || "1");
+      if (!Number.isFinite(value) || value < 0) throw new Error("That amount is not a number.");
+    }
+    await onSave(label, value);
+  }));
+
+  // Twice: once to mean it, once to do it.
+  let armed = false;
+  remove.addEventListener("click", () => {
+    if (armed) return;
+    armed = true;
+    remove.textContent = "Really delete?";
+    remove.classList.add("armed");
+    remove.addEventListener("click", busyUntil(onDelete), { once: true });
+  });
+
+  cancel.addEventListener("click", () => {
+    editingThing = null;
+    if (trackerTab === "log") drawLog();
+    else drawTrackers();
+  });
+
+  actions.append(save, remove, cancel);
+  form.append(actions);
+  return form;
+}
+
+/** A topic renamed, and everything that points at it by name moved with it. */
+async function saveTopic(topic, nextName) {
+  if (!sameName(nextName, topic.name)) {
+    await rest("PATCH", "/tracker_topics?id=eq." + topic.id, await packedTopic(nextName, topic.unit), "return=minimal");
+    await moveTopicName(topic, nextName);
+  }
+  editingThing = null;
+  say("trackers-said", "Saved.", "ok");
+  await loadTrackers();
+}
+
+/** The buttons and entries under a topic, told its new name one at a time. */
+async function moveTopicName(topic, nextName) {
+  for (const table of ["tracker_buttons", "tracker_entries"]) {
+    const rows = await Promise.all(((await rest("GET", "/" + table + "?select=*&limit=5000")) || []).map(unsealed));
+    for (const row of rows) {
+      if (row.locked || row.archived_at || !sameName(topicOf(row), topic.name)) continue;
+      const fields = { category: topic.unit, topic: nextName, name: row.name, amount: Number(row.amount) };
+      if (table === "tracker_entries") Object.assign(fields, { day: row.day, button_id: row.button_id ?? null });
+      else Object.assign(fields, { source: row.source || "phone", source_ref: row.source_ref ?? null });
+      await rest("PATCH", "/" + table + "?id=eq." + row.id, await packed(fields), "return=minimal");
+    }
+  }
+}
+
+/** A topic put away, and its buttons with it. What was logged under it is kept. */
+async function removeTopic(topic) {
+  const when = new Date().toISOString();
+  for (const one of trackerButtons) {
+    if (one.locked || !sameName(topicOf(one), topic.name)) continue;
+    await rest("PATCH", "/tracker_buttons?id=eq." + one.id, { archived_at: when }, "return=minimal");
+  }
+  await rest("PATCH", "/tracker_topics?id=eq." + topic.id, { archived_at: when }, "return=minimal");
+  editingThing = null;
+  say("trackers-said", "Removed " + topic.name + " and its buttons. What was logged under it is kept.", "ok");
+  await loadTrackers();
+}
+
+async function saveButton(one, topic, label, value) {
+  const fields = { category: topic.unit, topic: topic.name, name: label, amount: value, source: one.source || "phone", source_ref: one.source_ref ?? null };
+  await rest("PATCH", "/tracker_buttons?id=eq." + one.id, await packed(fields), "return=minimal");
+  editingThing = null;
+  say("trackers-said", "Saved.", "ok");
+  await loadTrackers();
+}
+
+async function removeButton(one) {
+  await rest("PATCH", "/tracker_buttons?id=eq." + one.id, { archived_at: new Date().toISOString() }, "return=minimal");
+  editingThing = null;
+  say("trackers-said", "Removed " + one.name + ". What it logged is kept.", "ok");
+  await loadTrackers();
+}
+
+async function saveEntry(one, topic, label, value) {
+  const fields = { day: one.day, category: topic.unit, topic: topic.name, name: label, amount: value, button_id: one.button_id ?? null };
+  await rest("PATCH", "/tracker_entries?id=eq." + one.id, await packed(fields), "return=minimal");
+  editingThing = null;
+  say("log-said", "Saved.", "ok");
+  await loadLog();
+}
+
+/** A logged value has no archive column, and a wrong number is not history. */
+async function removeEntry(one) {
+  await rest("DELETE", "/tracker_entries?id=eq." + one.id, undefined, "return=minimal");
+  editingThing = null;
+  say("log-said", "Removed.", "ok");
+  await loadLog();
+}
 
 /* ---------------------------------------------------------------------------
  *  Tasks.   (GMG-008)
@@ -3010,7 +3258,6 @@ function newTaskForm() {
   return form;
 }
 
-$("tasks-refresh").addEventListener("click", () => void loadTasks());
 
 /* ── installing it, and opening without the network   (ETK-092) ───── */
 
