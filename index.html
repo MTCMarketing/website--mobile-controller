@@ -342,6 +342,19 @@
   .log-total { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-weight: 700; }
   .log-total .la { color: var(--ink); }
 
+  /* MBC-005. Tag chips (the filter row) and the small badge each
+     notification wears: both keyed off --tag-color, which the colour the
+     tag was first sent with. A read notification's badge halves its
+     opacity -- the rule Nate asked for -- the filter chip does not, since
+     it is a control, not a record of something read. */
+  .tag-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tag-chip { padding: 5px 12px; border: 1px solid var(--tag-color); border-radius: 999px; background: var(--tag-color); color: #fff; font-size: 13px; font-weight: 600; }
+  .tag-chip.is-off { background: transparent; color: var(--tag-color); opacity: 0.55; }
+  .tag-badge { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px; background: var(--tag-color); color: #fff; font-size: 12px; font-weight: 600; vertical-align: middle; }
+  .tag-badge.is-read { opacity: 0.5; }
+  .payload-card { margin-top: 12px; }
+  .log-card { cursor: pointer; }  /* GMG-014: a click toggles its own times */
+
   .hidden { display: none; }
 
   /* GMG-013. The switch at the foot of the trackers screen, and what it brings
@@ -433,6 +446,15 @@
     <div class="setting">
       <span>Version <b id="version"></b></span>
       <button class="flat" id="update" type="button">Update</button>
+    </div>
+    <!-- MBC-004. What "today" and "11:00 PM" mean, for Trackers and Tasks
+         both -- set here once rather than trusting whatever clock the
+         device reports, which is what drifted a late-night press onto the
+         wrong day. Empty means "this device", so nothing changes until it
+         is actually opened and set. -->
+    <div class="setting">
+      <span>Timezone</span>
+      <select id="timezone" aria-label="Timezone"></select>
     </div>
     <!-- ETK-092. Hidden once it is already installed, since the button
          would then do nothing anybody could see. -->
@@ -534,6 +556,7 @@
     <div class="row hidden" id="badge-ask">
       <button class="flat" id="badge-on" type="button">Show the count on the app icon</button>
     </div>
+    <div id="alert-tags" class="tag-filter hidden"></div>
     <ul id="alert-list" aria-label="Notifications"></ul>
   </section>
 
@@ -1865,13 +1888,28 @@ async function putBack(job) {
  * ------------------------------------------------------------------------ */
 
 let alerts = [];
+let notifyTags = [];  // [{tag, color}], the colour fixed the first time a tag was used (MBC-005)
 let shown = null;
 let showArchived = false;  // MBC-003: the list shows what was put away instead of what is waiting
 let confirming = null;     // the id of the notification whose delete is being asked about
 
 // What was archived is out of the way, so it is not waiting to be read.
 const unseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at).length;
-const visibleAlerts = () => alerts.filter((one) => (showArchived ? one.archived_at : !one.archived_at));
+/** Tags toggled off, in state so they stay off next time the app opens. */
+const hiddenTags = () => new Set(Array.isArray(state.hiddenTags) ? state.hiddenTags : []);
+function toggleTag(tag) {
+  const set = hiddenTags();
+  if (set.has(tag)) set.delete(tag); else set.add(tag);
+  state.hiddenTags = [...set];
+  write(state);
+  drawAlerts();
+}
+const visibleAlerts = () => {
+  const hidden = hiddenTags();
+  return alerts.filter((one) => (showArchived ? one.archived_at : !one.archived_at) && !(one.tag && hidden.has(one.tag)));
+};
+/** A tag's fixed colour, or the same blue a tag gets when none has been recorded yet. */
+const tagColor = (tag) => (notifyTags.find((one) => one.tag === tag) || {}).color || "#1d4ed8";
 
 /** The count, in the menu, on its dot and on the app icon. */
 function paintUnseen(count) {
@@ -1957,6 +1995,11 @@ async function loadAlerts() {
   say("alerts-said", "Reading…");
   try {
     alerts = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=100")) || [];
+    try {
+      notifyTags = (await rest("GET", "/notify_tags?select=tag,color")) || [];
+    } catch {
+      notifyTags = [];  // No notify_tags table until notifications-tags.sql has been run.
+    }
     changed();
   } catch (error) {
     say("alerts-said", error.message, "bad");
@@ -2074,9 +2117,26 @@ async function readAll() {
   changed(failed.length + " of " + waiting.length + " could not be marked read: " + failed[0].reason.message, "bad");
 }
 
+/** The row of tag chips above the list: click one to toggle it on or off. (MBC-005) */
+function drawTagFilter() {
+  const box = $("alert-tags");
+  box.replaceChildren();
+  box.classList.toggle("hidden", notifyTags.length === 0);
+  const hidden = hiddenTags();
+  for (const { tag, color } of notifyTags) {
+    const chip = element("button", "tag-chip" + (hidden.has(tag) ? " is-off" : ""), tag);
+    chip.type = "button";
+    chip.style.setProperty("--tag-color", color);
+    chip.setAttribute("aria-pressed", hidden.has(tag) ? "false" : "true");
+    chip.addEventListener("click", () => toggleTag(tag));
+    box.append(chip);
+  }
+}
+
 function drawAlerts() {
   const list = $("alert-list");
   list.replaceChildren();
+  drawTagFilter();
   $("alerts-title").textContent = showArchived ? "Archived notifications" : "Notifications";
   $("alerts-archived").textContent = showArchived ? "Back to inbox" : "Archived";
   $("alerts-archived").setAttribute("aria-pressed", showArchived ? "true" : "false");
@@ -2093,7 +2153,16 @@ function drawAlerts() {
     li.append(element("span", "dot"));
 
     const body = element("div", "alert-body");
-    body.append(element("div", "alert-title", row.title || "Untitled"));
+    const titleLine = element("div", "alert-title");
+    // MBC-005. Full colour unread, half as bright once it has been opened.
+    if (row.tag) {
+      const tagEl = element("span", "tag-badge", row.tag);
+      tagEl.style.setProperty("--tag-color", tagColor(row.tag));
+      tagEl.classList.toggle("is-read", !!row.seen_at);
+      titleLine.append(tagEl);
+    }
+    titleLine.append(document.createTextNode(row.title || "Untitled"));
+    body.append(titleLine);
     body.append(element("div", "alert-foot",
       [row.source, when(row.created_at), row.seen_at ? "read" : "unread"].filter(Boolean).join(" · ")));
     li.append(body);
@@ -2174,10 +2243,31 @@ function drawAlert() {
 
   /* MBC-003 (5.1). Laid out as blocks on one gap -- the words, the links, the
      data, the actions -- so nothing sits against what is next to it. */
-  box.append(element("h3", "", shown.title || "Untitled"));
+  const titleLine = element("h3", "");
+  if (shown.tag) {
+    const tagEl = element("span", "tag-badge", shown.tag);
+    tagEl.style.setProperty("--tag-color", tagColor(shown.tag));
+    tagEl.classList.toggle("is-read", !!shown.seen_at);
+    titleLine.append(tagEl);
+  }
+  titleLine.append(document.createTextNode(shown.title || "Untitled"));
+  box.append(titleLine);
   box.append(element("div", "alert-foot",
     [shown.source, (shown.level || "info"), when(shown.created_at), shown.archived_at ? "archived" : ""].filter(Boolean).join(" · ")));
   if (shown.body) box.append(element("p", "alert-text", shown.body));
+
+  // MBC-005. Raw data meant to be read, not opened behind a button like meta's dump.
+  const payload = shown.payload && typeof shown.payload === "object" ? shown.payload : null;
+  if (payload && Object.keys(payload).length > 0) {
+    const card = element("div", "tcard payload-card");
+    for (const [key, value] of Object.entries(payload)) {
+      const line = element("div", "log-line");
+      const label = key.toLowerCase() === "ip" ? "IP" : key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+      line.append(element("span", "", label + ":"), element("span", "la", typeof value === "string" ? value : JSON.stringify(value)));
+      card.append(line);
+    }
+    box.append(card);
+  }
 
   const meta = shown.meta && typeof shown.meta === "object" ? shown.meta : null;
   const links = element("div", "alert-links");
@@ -2292,11 +2382,27 @@ const topicName = (name) => (sameName(name, "money") ? "Cost" : String(name));
 const topicOf = (row) => topicName(row.topic || UNIT_TOPIC[row.category] || "Other");
 const locked = () => !!vault && !vaultKey;
 
-/** Today as the phone's own calendar day, so a late press does not land on tomorrow. */
+/**
+ * The timezone every MBC tab's "today" and "11:00 PM" are read in.   (MBC-004)
+ *
+ * Empty in state means "whatever this device reports" -- Settings keeps that
+ * as its own option, so leaving it alone changes nothing. Set explicitly, it
+ * no longer matters what clock a particular browser or machine thinks it is
+ * in; that drift was the cause of "I know I logged this three days ago" only
+ * showing two days of entries.
+ */
+const effectiveTimeZone = () => state.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Today as the chosen timezone's calendar day, so a late press does not land on tomorrow. */
 function localDay(date = new Date()) {
-  const two = (n) => String(n).padStart(2, "0");
-  return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: effectiveTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type).value;
+  return get("year") + "-" + get("month") + "-" + get("day");
 }
+
+/** A timestamp as a clock reading in the chosen timezone, e.g. "11:00 PM".   (GMG-014) */
+const timeOfDay = (iso) =>
+  new Date(iso).toLocaleTimeString([], { timeZone: effectiveTimeZone(), hour: "numeric", minute: "2-digit", hour12: true });
 
 /** An amount in its own words: 15 min, 1 h 5 min, $51,000 (whole dollars, a comma every third figure), ×3. */
 function amountText(unit, value) {
@@ -2686,6 +2792,9 @@ async function loadLog() {
   }
 }
 
+/** Which day|topic cards are showing each entry's time, kept while the app is open. (GMG-014) */
+const showTimeFor = new Set();
+
 /** Each day, newest first, with each topic its own card: its entries, then its total. */
 function drawLog() {
   const box = $("log-days");
@@ -2702,10 +2811,20 @@ function drawLog() {
       const own = entries.filter((one) => sameName(topicOf(one), topic.name));
       if (own.length === 0) continue;
       const card = element("div", "tcard log-card");
+      // GMG-014. Any card toggles its own times on or off; a click on a button inside it (Edit,
+      // Save, Delete...) is that button's own business and must not also flip this.
+      const cardKey = day + "|" + topic.name;
+      const showingTime = showTimeFor.has(cardKey);
+      card.addEventListener("click", (event) => {
+        if (event.target.closest("button")) return;
+        if (showTimeFor.has(cardKey)) showTimeFor.delete(cardKey); else showTimeFor.add(cardKey);
+        drawLog();
+      });
       card.append(element("h4", "", topic.name));
       for (const one of own) {
         const line = element("div", "log-line");
-        line.append(element("span", "", one.name), element("span", "la", amountText(topic.unit, one.amount)));
+        const amountLabel = (showingTime && one.at ? "(" + timeOfDay(one.at) + ") " : "") + amountText(topic.unit, one.amount);
+        line.append(element("span", "", one.name), element("span", "la", amountLabel));
         // GMG-013. A logged value can simply be wrong; the switch is how it is put right.
         if (trackerEdit) line.append(editOpener(one.name, "entry:" + one.id, drawLog));
         card.append(line);
@@ -3320,9 +3439,39 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.14";
+var APP_VERSION = "2026.12.15";
 
 $("version").textContent = "v" + APP_VERSION;
+
+/* MBC-004. A curated list stands in where the browser cannot enumerate every
+   zone itself -- most can (Intl.supportedValuesOf), but it is not universal
+   yet, and this screen has to show something either way. */
+const TIMEZONE_FALLBACK = [
+  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "America/Anchorage", "Pacific/Honolulu", "America/Phoenix", "Europe/London", "Europe/Paris",
+  "Europe/Berlin", "Asia/Karachi", "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai",
+  "Asia/Tokyo", "Australia/Sydney",
+];
+(function populateTimezone() {
+  const select = $("timezone");
+  const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : TIMEZONE_FALLBACK;
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const deviceOpt = element("option", "", "This device (" + device + ")");
+  deviceOpt.value = "";
+  select.append(deviceOpt);
+  for (const zone of zones) {
+    const opt = element("option", "", zone);
+    opt.value = zone;
+    select.append(opt);
+  }
+  select.value = state.timezone || "";
+  select.addEventListener("change", () => {
+    state.timezone = select.value;
+    write(state);
+    // Whichever of Trackers/Log/Tasks is on screen reads times differently now.
+    if (where === "trackers") refreshTrackerTab();
+  });
+})();
 
 $("update").addEventListener("click", async () => {
   say("install-said", "Checking for an update…");
