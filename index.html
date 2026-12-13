@@ -177,6 +177,8 @@
   .job-head .doing[data-tone="verifying"] { color: var(--accent); border-color: var(--accent); }
   .job-head .doing[data-tone="blocked"] { color: var(--warn); border-color: var(--warn); }
   .job-head .doing[data-tone="idle"] { opacity: .75; }
+  .job-head .doing[data-tone="pending"] { color: var(--accent); border-color: var(--accent); opacity: .8; }
+  .job-head .doing[data-tone="failed"] { color: var(--bad); border-color: var(--bad); }
   .job-head .chev { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform .15s; }
   li.job[data-open="true"] .chev { transform: rotate(180deg); }
   .job-head .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
@@ -262,6 +264,8 @@
   .pill[data-tone="blocked"] { color: var(--warn); border-color: var(--warn); }
   .pill[data-tone="stopped"] { color: var(--bad); border-color: var(--bad); }
   .pill[data-tone="complete"] { color: var(--accent); border-color: var(--accent); }
+  .pill[data-tone="pending"] { color: var(--accent); border-color: var(--accent); opacity: .8; }
+  .pill[data-tone="failed"] { color: var(--bad); border-color: var(--bad); }
   /* ETK-109. The campaign reads as the job's heading; the gps source below
      it is the machine's business. */
   .job-campaign { margin: 4px 0 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
@@ -363,8 +367,12 @@
   .edit-switch small { display: block; margin-top: 6px; color: var(--muted); }
   .tracker-edit { margin-left: auto; padding: 4px 10px; font-size: 13px; }
   button.tracker-press.is-editing { opacity: 0.85; }
-  button.danger { color: var(--bad); }
-  button.danger.armed { background: var(--bad); color: #fff; }
+  /* GMG-015. This was "button.danger { color: var(--bad) }", which came later than the solid red button above and
+     turned every danger button's text the colour of its own background: Break, Yes break it, Really delete. Only the
+     edit form's Delete (flat) is quiet, and only until it is armed. */
+  button.flat.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+  button.flat.danger.armed { background: var(--btn-bad); color: #fff; border-color: var(--btn-bad); }
+  .tracker-form .said { margin: 8px 0 0; }
 </style>
 </head>
 <body>
@@ -746,6 +754,7 @@ function signOut(message) {
   where = "dashboard";
   features = { trackers: false, tasks: false };
   featuresLoaded = false;
+  try { localStorage.removeItem("mobile-controller:features"); } catch { /* nothing kept */ }
   show();
   if (message) say("login-said", message, "bad");
 }
@@ -783,7 +792,12 @@ function go(next) {
   if (next === "jobs") void loadCampaigns().then(load);
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
-  else if (next === "trackers") { formOpen = null; showTrackerTab(trackerTab); }
+  else if (next === "trackers") {
+    formOpen = null;
+    showTrackerTab(trackerTab);
+    // GMG-015. Reached with the feature list unread (it dropped earlier): ask again, then show the sides that are there.
+    if (!featuresLoaded) void loadFeatures().then(() => { if (where === "trackers") showTrackerTab(trackerTab); });
+  }
   else if (next === "settings") void (async () => { if (!featuresLoaded) await loadFeatures(); await loadVault(); drawVaultSettings(); })();
   else if (next === "dashboard") void loadFeatures();
 }
@@ -815,14 +829,22 @@ async function renew() {
 
 /** One call to the project as the signed-in account. A refused session is renewed once; if that fails the page signs out. */
 async function api(path, init, again = true) {
-  const response = await fetch(state.url + path, {
-    ...init,
-    headers: {
-      apikey: state.anon,
-      authorization: "Bearer " + state.token,
-      ...((init && init.headers) || {}),
-    },
-  });
+  let response;
+  try {
+    response = await fetch(state.url + path, {
+      ...init,
+      headers: {
+        apikey: state.anon,
+        authorization: "Bearer " + state.token,
+        ...((init && init.headers) || {}),
+      },
+    });
+  } catch {
+    // GMG-015. Safari says only "Load failed" for a dropped connection, which says nothing and looks like the app broke.
+    const dropped = new Error("Could not reach the project. Check the connection, then try again.");
+    dropped.network = true;
+    throw dropped;
+  }
   if (response.status === 401 && again && (await renew())) return api(path, init, false);
   if (response.status === 401) {
     signOut("That session has expired. Sign in again.");
@@ -1002,9 +1024,13 @@ const toneOf = (status) =>
   status === "complete" ? "complete" : "";
 // The scrape and the verify each have their status (Nate, Nov 2, SPT-059), as on the planner's Jobs screen; running is "Scraping" or "Verifying" (SPT-064).
 const allDone = (c) => !!c && c.total > 0 && c.done === c.total;
-const isVerifying = (job) => job.verifyStatus === "running" || job.verifyStatus === "blocked" || job.verifyStatus === "capcha";
+/** Every query scraped and the machine still running the job: what it is doing now is the verify (SPT-102). */
+const verifyInferred = (job) => job.status === "running" && allDone(job.scraped) && !(job.verified && allDone(job.verified));
+const isVerifying = (job) => job.verifyStatus === "running" || job.verifyStatus === "blocked" || job.verifyStatus === "capcha" || verifyInferred(job);
 /** A job whose every query is scraped is complete as a scrape, whatever stopped its process after (SPT-061); its own status is said too. */
 function scrapeWords(job) {
+  // MBC-006. The header said Verifying while this said Scraping: a job that has scraped everything and is still running is verifying.
+  if (verifyInferred(job)) return ["Complete", "Every query is scraped; the machine is now verifying.", "complete"];
   const [label, meaning] = wordsOf(job.status);
   if (allDone(job.scraped) && job.status !== "complete" && job.status !== "running" && !isBlocked(job.status)) {
     return ["Complete", "Every query is scraped. The job's status says \"" + label + "\", which is about the process that last ran it.", "complete"];
@@ -1020,6 +1046,8 @@ function filterVerified(job) {
 }
 /** What the machine wrote for the verify, or what its count says; nothing made up. */
 function verifyWords(job) {
+  // MBC-006. And "Not started" beside a header that said Verifying.
+  if (verifyInferred(job)) return ["Verifying", "The machine is verifying this job's businesses now.", toneOf("running")];
   const kept = filterVerified(job);
   if (kept !== null) return ["Complete", "All " + kept + " businesses the verify's filter kept are verified; what is left is outside the filter.", "complete"];
   const said = job.verifyStatus.toLowerCase();
@@ -1086,6 +1114,29 @@ function meter(kind, label, value, subject, unit = "queries") {
   return row;
 }
 
+/* ---------------------------------------------------------------------------
+ *  A press is assumed to work.   (MBC-006)
+ *
+ *  Start and Verify used to change nothing on screen until the machine had answered, which takes seconds, so a press
+ *  looked like it had not registered and was pressed again. Now the job says Processing at once, in its header and in
+ *  the tag of the pass that was pressed, and its buttons are off. A few seconds later the phone reads what the machine
+ *  really says and shows that: Scraping, Verifying, or Failed with the reason.
+ * ------------------------------------------------------------------------ */
+const pendingPass = new Map();   // job key -> "scrape" | "verify"
+const failedPass = new Map();    // job key -> { pass, why }
+const PASS_OF_ACTION = { "start-job": "scrape", "start-verify": "verify" };
+const SETTLE_MS = 4000;          // when to first read what the machine says
+const CONFIRM_MS = 20000;        // and how long to wait for it to say the pass is going before calling it failed
+
+/** The tag words for one pass of a job, or null when nothing is pending or failed for it. */
+function passOverride(job, pass) {
+  const key = keyOf(job);
+  if (pendingPass.get(key) === pass) return ["Processing", "Sent. Waiting for the machine to take it.", "pending"];
+  const failed = failedPass.get(key);
+  if (failed && failed.pass === pass) return ["Failed", failed.why, "failed"];
+  return null;
+}
+
 function button(label, className, onClick, aria) {
   const b = element("button", className, label);
   b.type = "button";
@@ -1109,7 +1160,7 @@ function workOf(job) {
   if (said === "blocked" || said === "capcha" || isBlocked(job.status)) return "waiting for a captcha";
   if (said === "running") return "verifying";
   if (job.status !== "running") return "";
-  return allDone(job.scraped) && !(job.verified && allDone(job.verified)) ? "verifying" : "scraping";
+  return verifyInferred(job) ? "verifying" : "scraping";
 }
 /** Everything is done and in (SPT-105), as the planner has it: both marks, both bars by the businesses the filter keeps, nothing running it. */
 function jobFinished(job) {
@@ -1168,8 +1219,8 @@ function draw() {
 
   for (const job of shown) {
     const subject = "job " + job.id + " on " + job.machine;
-    const [label, meaning, tone] = scrapeWords(job);
-    const [vLabel, vMeaning, vTone] = verifyWords(job);
+    const [label, meaning, tone] = passOverride(job, "scrape") || scrapeWords(job);
+    const [vLabel, vMeaning, vTone] = passOverride(job, "verify") || verifyWords(job);
     // MBC-003: `row` is the entry, with its head always on show; `li` is its body, which holds everything below.
     const row = element("li", "job fold");
     row.dataset.state = job.state === "open" ? "open" : "closed";
@@ -1313,6 +1364,8 @@ function draw() {
       if (isBlocked(job.status)) {
         li.append(element("p", "job-line warn", "Waiting for a captcha: solve it on the machine."));
       }
+      // MBC-006. Nothing more can be pressed on a job while a press is waiting to be taken.
+      if (pendingPass.has(keyOf(job))) for (const control of acts.querySelectorAll("button, select")) control.disabled = true;
       if (acts.childNodes.length > 0) li.append(acts);
       li.append(more(job, subject));
     }
@@ -1355,7 +1408,8 @@ function jobHead(job, row) {
   const chev = element("span", "chev");
   chev.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   /* ETK-MBC-004. Machine first, at the far left, then the job's number; what the job is doing is the badge at the top right. */
-  const [doing, tone] = doingOf(job);
+  const pass = pendingPass.get(key) ? "pending" : failedPass.has(key) ? "failed" : "";
+  const [doing, tone] = pass === "pending" ? ["Processing", "pending"] : pass === "failed" ? ["Failed", "failed"] : doingOf(job);
   const badge = element("span", "doing", doing);
   badge.dataset.tone = tone;
   line.append(
@@ -1489,7 +1543,15 @@ const verifyParts = () => (PART_CHOICES.includes(state.parts) ? state.parts : 1)
 async function send(job, action, split) {
   if (busy !== null) return;
   const [what, said] = ACTION_WORDS[action];
-  busy = keyOf(job);
+  const mine = keyOf(job);
+  const pass = PASS_OF_ACTION[action];
+  failedPass.delete(mine);
+  busy = mine;
+  // MBC-006. At once, before anything has been asked of the machine.
+  if (pass) {
+    pendingPass.set(mine, pass);
+    void confirmPass(mine, pass, Date.now());
+  }
   draw();
   const toPlanner = goesToPlanner(action);
   const target = toPlanner ? "the planner's computer" : job.machine;
@@ -1521,9 +1583,14 @@ async function send(job, action, split) {
     }
     const inParts = action === "start-verify" && split > 1 ? " in " + split + " parts" : "";
     say("act-said", said + inParts + " was sent to " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + " by push; " + (toPlanner ? "its progress follows in More." : "the job's status follows below."), "ok");
-    window.setTimeout(() => void (toPlanner ? loadProgress() : load()), 4000);
+    if (!pass) window.setTimeout(() => void (toPlanner ? loadProgress() : load()), 4000);
   } catch (error) {
     say("act-said", "The " + what + " could not be sent: " + error.message, "bad");
+    if (pass) {
+      pendingPass.delete(mine);
+      failedPass.set(mine, { pass, why: error.message });
+      window.setTimeout(() => { if (failedPass.get(mine) && failedPass.get(mine).why === error.message) { failedPass.delete(mine); draw(); } }, 30000);
+    }
   } finally {
     busy = null;
     draw();
@@ -1550,10 +1617,41 @@ async function rest(method, path, body, prefer) {
   if (response.ok) return answer;
   const code = answer && typeof answer.code === "string" ? answer.code : "";
   const message = answer && typeof answer.message === "string" ? answer.message : "";
-  if (code === "PGRST202" || code === "PGRST205" || code === "42P01") throw new Error("The project does not have this yet: its SQL was not run.");
+  if (code === "PGRST202" || code === "PGRST205" || code === "42P01") {
+    const absent = new Error("The project does not have this yet: its SQL was not run.");
+    absent.missing = true;   // GMG-015: only this means "none"; a dropped connection does not
+    throw absent;
+  }
   if (code === "42501" || response.status === 403) throw new Error("This account may not change jobs: sign in as the scraper account.");
   if (code === "23505") throw new Error("That machine already has this job.");
   throw new Error(message.slice(0, 300) || "The project answered " + response.status + ".");
+}
+
+/**
+ * After a press: wait a few seconds, then read what the machine says, and keep reading every few seconds until the
+ * pass is going (Scraping or Verifying shows), the push was refused (send() has already said Failed), or too long has
+ * passed for it to be going.   (MBC-006)
+ */
+async function confirmPass(key, pass, since) {
+  await pause(SETTLE_MS);
+  while (pendingPass.get(key) === pass) {
+    await load();
+    const job = jobs.find((one) => keyOf(one) === key);
+    const going = !!job && (pass === "scrape" ? workOf(job) === "scraping" : isVerifying(job));
+    if (going) {
+      pendingPass.delete(key);
+      draw();
+      return;
+    }
+    if (Date.now() - since > CONFIRM_MS) {
+      pendingPass.delete(key);
+      failedPass.set(key, { pass, why: "The machine did not take it within " + CONFIRM_MS / 1000 + " seconds." });
+      say("act-said", "The machine did not take the " + (pass === "scrape" ? "start" : "verify") + " within " + CONFIRM_MS / 1000 + " seconds.", "bad");
+      draw();
+      return;
+    }
+    await pause(3000);
+  }
 }
 
 /** One change to a job: said while it goes, then the list is read again. */
@@ -2459,8 +2557,10 @@ async function loadVault() {
   try {
     const rows = await rest("GET", "/tracker_vault?select=*&limit=1");
     vault = Array.isArray(rows) && rows[0] ? rows[0] : null;
-  } catch {
-    vault = null;   // the table is not there yet: a password needs topics.sql
+  } catch (error) {
+    // GMG-015. Not there yet (a password needs topics.sql) is none. A dropped connection is not "no password": say so.
+    if (!error || !error.missing) throw error;
+    vault = null;
   }
 }
 
@@ -2510,8 +2610,10 @@ async function optionalRows(path) {
   try {
     const rows = await rest("GET", path);
     return Array.isArray(rows) ? rows : [];
-  } catch {
-    return [];
+  } catch (error) {
+    // GMG-015. A missing table is none; a dropped connection used to be "no topics" too, and the topics vanished.
+    if (error && error.missing) return [];
+    throw error;
   }
 }
 
@@ -2553,7 +2655,7 @@ function drawLock(box, again) {
 function topicList() {
   const list = [...DEFAULT_TOPICS];
   for (const one of trackerTopics) {
-    if (!one.locked && !list.some((x) => sameName(x.name, topicName(one.name)))) list.push({ name: topicName(one.name), unit: one.unit });
+    if (!one.locked && !list.some((x) => sameName(x.name, topicName(one.name)))) list.push({ id: one.id, name: topicName(one.name), unit: one.unit });
   }
   for (const row of [...trackerButtons, ...trackerToday, ...trackerEntries]) {
     if (row.locked) continue;
@@ -2564,16 +2666,61 @@ function topicList() {
 }
 
 /** Which optional screens the project says this phone should show. Read once signed in; a project without the table shows none. */
-async function loadFeatures() {
-  if (!state.token) return;
+const FEATURES_KEPT = "mobile-controller:features";
+const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+let featuresReading = null;
+let featuresFailed = false;   // the last try could not reach the project, so what is shown may be out of date
+const FEATURES_UNREAD = "Could not reach the project, so this list may be out of date. Press Refresh to try again.";
+/** What the line under the tabs says: nothing, unless the feature list is unread. Redraws must not wipe it. */
+const trackersNote = () => [featuresFailed ? FEATURES_UNREAD : "", featuresFailed ? "bad" : undefined];
+
+/** What the project last said, kept on this phone, for when it cannot be asked. */
+function keptFeatures() {
   try {
-    const rows = await rest("GET", "/mobile_features?select=feature,enabled");
-    const on = (name) => (Array.isArray(rows) ? rows : []).some((row) => row.feature === name && row.enabled === true);
-    features = { trackers: on("trackers"), tasks: on("tasks") };
-  } catch {
-    features = { trackers: false, tasks: false };
+    const kept = JSON.parse(localStorage.getItem(FEATURES_KEPT) || "null");
+    if (kept && typeof kept === "object") return { trackers: kept.trackers === true, tasks: kept.tasks === true };
+  } catch { /* no storage, or nothing kept */ }
+  return null;
+}
+
+/**
+ * GMG-015. This used to turn BOTH features off on any error and then count itself as done, so one dropped
+ * connection (a phone waking up, a train tunnel) hid Trackers, Tasks and the Tracker log until the app was
+ * closed. Now:
+ *   - a table that is not there means none (topics.sql / trackers.sql not run), as before;
+ *   - anything else is tried again, and if it still cannot be read the last answer is kept and the next visit asks
+ *     again, with a plain message, instead of the screens disappearing.
+ */
+function loadFeatures() {
+  if (!state.token) return Promise.resolve();
+  if (!featuresReading) featuresReading = readFeatures().finally(() => { featuresReading = null; });
+  return featuresReading;
+}
+
+async function readFeatures() {
+  let next = null;
+  for (let attempt = 0; attempt < 3 && !next; attempt += 1) {
+    try {
+      const rows = await rest("GET", "/mobile_features?select=feature,enabled");
+      const on = (name) => (Array.isArray(rows) ? rows : []).some((row) => row.feature === name && row.enabled === true);
+      next = { trackers: on("trackers"), tasks: on("tasks") };
+    } catch (error) {
+      if (error && error.missing) { next = { trackers: false, tasks: false }; break; }
+      if (attempt < 2) await pause(1200 * (attempt + 1));
+    }
   }
-  featuresLoaded = true;
+  if (next) {
+    features = next;
+    featuresLoaded = true;
+    featuresFailed = false;
+    try { localStorage.setItem(FEATURES_KEPT, JSON.stringify(next)); } catch { /* not kept */ }
+  } else {
+    // Could not be asked: keep what it last said, and ask again next time rather than count this as an answer.
+    features = keptFeatures() || features;
+    featuresLoaded = false;
+    featuresFailed = true;
+    say("trackers-said", ...trackersNote());
+  }
   // GMG-012. One way in to one screen: it is there if either side of it is,
   // and each side's own tab follows its own switch.
   $("nav-trackers").classList.toggle("hidden", !features.trackers && !features.tasks);
@@ -2596,7 +2743,7 @@ async function loadTrackers() {
     trackerTopics = await Promise.all((await optionalRows("/tracker_topics?select=*&archived_at=is.null&order=created_at.asc")).map(unsealed));
     trackerButtons = await Promise.all(((await rest("GET", "/tracker_buttons?select=*&archived_at=is.null&order=created_at.asc")) || []).map(unsealed));
     trackerToday = await Promise.all(((await rest("GET", "/tracker_entries?select=*&day=eq." + localDay())) || []).map(unsealed));
-    say("trackers-said", "");
+    say("trackers-said", ...trackersNote());
     drawTrackers();
   } catch (error) {
     say("trackers-said", error.message, "bad");
@@ -2614,9 +2761,12 @@ function drawTrackers() {
     const today = sumOf(trackerToday.filter((one) => !one.locked && sameName(topicOf(one), topic.name)));
     if (today > 0) head.append(element("span", "tracker-today", "Today " + totalText(topic.unit, today)));
     // GMG-013. The way into changing this topic, when the switch is on.
-    if (trackerEdit) head.append(editOpener(topic.name, "topic:" + topic.id, drawTrackers));
+    // GMG-015. Only a topic made here has a row to change or remove. Time and Cost are built in, and a topic that is only
+    // named by its buttons (a Goal Manager activity's Points) has its buttons to change. Every topic used to be
+    // "topic:undefined", so one Edit opened them all and Delete asked the project to change id "undefined".
+    if (trackerEdit && topic.id) head.append(editOpener(topic.name, "topic:" + topic.id, drawTrackers));
     card.append(head);
-    if (trackerEdit && editingThing === "topic:" + topic.id) {
+    if (trackerEdit && topic.id && editingThing === "topic:" + topic.id) {
       card.append(editForm({ name: topic.name, onSave: (label) => saveTopic(topic, label), onDelete: () => removeTopic(topic) }));
     }
 
@@ -2994,7 +3144,7 @@ function showTrackerTab(tab) {
     $("tab-" + name).setAttribute("aria-selected", on ? "true" : "false");
     $("pane-" + name).classList.toggle("hidden", !on);
   }
-  say("trackers-said", "");
+  say("trackers-said", ...trackersNote());
   refreshTrackerTab();
 }
 
@@ -3006,7 +3156,10 @@ function refreshTrackerTab() {
 }
 
 for (const name of TRACKER_TABS) $("tab-" + name).addEventListener("click", () => showTrackerTab(name));
-$("trackers-refresh").addEventListener("click", refreshTrackerTab);
+$("trackers-refresh").addEventListener("click", async () => {
+  if (!featuresLoaded) await loadFeatures();
+  showTrackerTab(trackerTab);
+});
 
 /* ---------------------------------------------------------------------------
  *  Changing and removing what is tracked.   (GMG-013)
@@ -3055,8 +3208,11 @@ function editOpener(name, key, redraw) {
  * the screen cannot be hit by accident on a phone.
  */
 function editForm({ name, amount, unit, onSave, onDelete }) {
-  const said = trackerTab === "log" ? "log-said" : "trackers-said";
   const form = element("div", "tracker-form");
+  // GMG-015. What goes wrong is said HERE. It used to go to a line at the top of the screen, which on a long page was
+  // out of sight, so a failed delete looked like a button that did nothing.
+  const said = element("p", "said");
+  said.setAttribute("role", "status");
   const nameBox = element("input");
   nameBox.value = name;
   nameBox.maxLength = 80;
@@ -3087,8 +3243,10 @@ function editForm({ name, amount, unit, onSave, onDelete }) {
     try {
       await work();
     } catch (error) {
-      say(said, error.message, "bad");
+      said.textContent = error.message;
+      said.classList.add("bad");
       save.disabled = remove.disabled = false;
+      disarm();   // a retry takes the two presses again
     }
   };
 
@@ -3103,14 +3261,27 @@ function editForm({ name, amount, unit, onSave, onDelete }) {
     await onSave(label, value);
   }));
 
-  // Twice: once to mean it, once to do it.
+  // Twice: once to mean it, once to do it. One handler, so there is no moment with two; and it lets go again after a
+  // few seconds, so a tap long after the first cannot be the second.
   let armed = false;
+  let letGo = 0;
+  const disarm = () => {
+    armed = false;
+    window.clearTimeout(letGo);
+    remove.textContent = "Delete";
+    remove.classList.remove("armed");
+  };
+  const doDelete = busyUntil(onDelete);
   remove.addEventListener("click", () => {
-    if (armed) return;
+    if (armed) {
+      window.clearTimeout(letGo);
+      void doDelete();
+      return;
+    }
     armed = true;
     remove.textContent = "Really delete?";
     remove.classList.add("armed");
-    remove.addEventListener("click", busyUntil(onDelete), { once: true });
+    letGo = window.setTimeout(disarm, 6000);
   });
 
   cancel.addEventListener("click", () => {
@@ -3120,12 +3291,13 @@ function editForm({ name, amount, unit, onSave, onDelete }) {
   });
 
   actions.append(save, remove, cancel);
-  form.append(actions);
+  form.append(actions, said);
   return form;
 }
 
 /** A topic renamed, and everything that points at it by name moved with it. */
 async function saveTopic(topic, nextName) {
+  if (!topic.id) throw new Error("This topic is built in and cannot be renamed.");
   if (!sameName(nextName, topic.name)) {
     await rest("PATCH", "/tracker_topics?id=eq." + topic.id, await packedTopic(nextName, topic.unit), "return=minimal");
     await moveTopicName(topic, nextName);
@@ -3151,6 +3323,7 @@ async function moveTopicName(topic, nextName) {
 
 /** A topic put away, and its buttons with it. What was logged under it is kept. */
 async function removeTopic(topic) {
+  if (!topic.id) throw new Error("This topic is built in. Remove its buttons instead.");
   const when = new Date().toISOString();
   for (const one of trackerButtons) {
     if (one.locked || !sameName(topicOf(one), topic.name)) continue;
@@ -3439,7 +3612,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.15";
+var APP_VERSION = "2026.12.16";
 
 $("version").textContent = "v" + APP_VERSION;
 
