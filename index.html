@@ -464,6 +464,16 @@
       <span>Timezone</span>
       <select id="timezone" aria-label="Timezone"></select>
     </div>
+    <!-- MBC-007, MBC-008. Job news as a push, and the unread count as the number on the app icon. Subscribes THIS phone and
+         names it PHONE: the project sends job news only to a device with that name. -->
+    <div class="setting">
+      <span>Push notifications</span>
+      <button class="flat" id="push-on" type="button">Turn on</button>
+    </div>
+    <p class="said" id="push-state"></p>
+    <!-- MBC-009. What the project says is switched on for this phone, so a missing tab is explained rather than a mystery. -->
+    <p class="said" id="features-state"></p>
+    <p class="said" id="push-said" role="status" aria-live="polite"></p>
     <!-- ETK-092. Hidden once it is already installed, since the button
          would then do nothing anybody could see. -->
     <div class="setting hidden" id="install-row">
@@ -754,6 +764,8 @@ function signOut(message) {
   where = "dashboard";
   features = { trackers: false, tasks: false };
   featuresLoaded = false;
+  featuresKnown = false;
+  featuresFailed = false;
   try { localStorage.removeItem("mobile-controller:features"); } catch { /* nothing kept */ }
   show();
   if (message) say("login-said", message, "bad");
@@ -798,7 +810,14 @@ function go(next) {
     // GMG-015. Reached with the feature list unread (it dropped earlier): ask again, then show the sides that are there.
     if (!featuresLoaded) void loadFeatures().then(() => { if (where === "trackers") showTrackerTab(trackerTab); });
   }
-  else if (next === "settings") void (async () => { if (!featuresLoaded) await loadFeatures(); await loadVault(); drawVaultSettings(); })();
+  else if (next === "settings") {
+    void showPushState();
+    void (async () => {
+      if (!featuresLoaded) await loadFeatures();
+      try { await loadVault(); } catch { /* not reachable: the password box is drawn from what is known */ }
+      drawVaultSettings();
+    })();
+  }
   else if (next === "dashboard") void loadFeatures();
 }
 
@@ -2670,9 +2689,44 @@ const FEATURES_KEPT = "mobile-controller:features";
 const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 let featuresReading = null;
 let featuresFailed = false;   // the last try could not reach the project, so what is shown may be out of date
+let featuresKnown = false;    // a real answer from the project, now or last time it could be asked
 const FEATURES_UNREAD = "Could not reach the project, so this list may be out of date. Press Refresh to try again.";
-/** What the line under the tabs says: nothing, unless the feature list is unread. Redraws must not wipe it. */
-const trackersNote = () => [featuresFailed ? FEATURES_UNREAD : "", featuresFailed ? "bad" : undefined];
+const FEATURES_OFF = "Trackers and Tasks are switched off for this phone. Switch them on in the Goal Manager (Share with mobile), then press Refresh.";
+/** What the line under the tabs says: nothing, unless the feature list is unread or the project says everything here is off. Redraws must not wipe it. */
+const trackersNote = () =>
+  featuresFailed ? [FEATURES_UNREAD, "bad"]
+  : featuresKnown && !features.trackers && !features.tasks ? [FEATURES_OFF, "bad"]
+  : ["", undefined];
+
+/**
+ * MBC-009. Which tabs and which menu entry show.
+ *
+ * "Still not seeing the Tracker log": the tabs were hidden unless the project had said they were on, so a feature list
+ * that could not be read (a dropped connection on the first open after an update, nothing kept yet) left the Trackers
+ * screen with cards and no tab bar at all, and no way to the log. Not knowing is not the same as off. A tab is hidden
+ * only when the project has actually said so; until then every one is shown, and a tab whose own data is not there says
+ * so itself.
+ */
+function applyFeatures() {
+  const show = (on) => !featuresKnown || on;
+  $("nav-trackers").classList.toggle("hidden", !show(features.trackers || features.tasks));
+  $("tab-trackers").classList.toggle("hidden", !show(features.trackers));
+  $("tab-log").classList.toggle("hidden", !show(features.trackers));
+  $("tab-tasks").classList.toggle("hidden", !show(features.tasks));
+  showFeaturesState();
+}
+
+/** Settings says what the project reported, so an empty tab bar is never a mystery. */
+function showFeaturesState() {
+  const line = $("features-state");
+  if (!line) return;
+  const word = (on) => (on ? "on" : "off");
+  line.textContent = featuresFailed
+    ? "Could not read which screens are switched on, so they are all shown."
+    : featuresKnown
+      ? "Switched on by the project for this phone: Trackers " + word(features.trackers) + ", Tasks " + word(features.tasks) + "."
+      : "Which screens are switched on has not been read yet.";
+}
 
 /** What the project last said, kept on this phone, for when it cannot be asked. */
 function keptFeatures() {
@@ -2712,21 +2766,26 @@ async function readFeatures() {
   if (next) {
     features = next;
     featuresLoaded = true;
+    featuresKnown = true;
     featuresFailed = false;
     try { localStorage.setItem(FEATURES_KEPT, JSON.stringify(next)); } catch { /* not kept */ }
   } else {
     // Could not be asked: keep what it last said, and ask again next time rather than count this as an answer.
-    features = keptFeatures() || features;
+    const kept = keptFeatures();
+    features = kept || features;
+    featuresKnown = kept !== null;
     featuresLoaded = false;
     featuresFailed = true;
     say("trackers-said", ...trackersNote());
   }
-  // GMG-012. One way in to one screen: it is there if either side of it is,
-  // and each side's own tab follows its own switch.
-  $("nav-trackers").classList.toggle("hidden", !features.trackers && !features.tasks);
-  $("tab-trackers").classList.toggle("hidden", !features.trackers);
-  $("tab-log").classList.toggle("hidden", !features.trackers);
-  $("tab-tasks").classList.toggle("hidden", !features.tasks);
+  // GMG-012. One way in to one screen: it is there if either side of it is, and each side's own tab follows its own
+  // switch (MBC-009: but only a switch the project has really reported).
+  applyFeatures();
+  if (where === "trackers") {
+    say("trackers-said", ...trackersNote());
+    // the side showing may just have been switched off: move to one that is there (this reads it)
+    if ($("tab-" + trackerTab).classList.contains("hidden")) showTrackerTab(trackerTab);
+  }
 }
 
 async function loadTrackers() {
@@ -3602,6 +3661,124 @@ if ("serviceWorker" in navigator) {
 }
 
 /* ---------------------------------------------------------------------------
+ *  Push notifications on this phone.   (MBC-007, MBC-008)
+ *
+ *  The project sends job news (a scrape or verify completing, an ingest finishing,
+ *  a running job gone quiet for an hour) to the push Worker, which pushes it to
+ *  the devices subscribed to it, with the unread count for the app icon. This
+ *  subscribes THIS phone, the way the alerts page does, and names it PHONE in
+ *  pwa_subscribers: the project sends job news only to a device with that name,
+ *  so the machines are not woken with it.
+ * ------------------------------------------------------------------------ */
+const PHONE_LABEL = "PHONE";
+
+const bytesOf = (text) => {
+  const padded = (text + "=".repeat((4 - (text.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from([...atob(padded)].map((c) => c.charCodeAt(0)));
+};
+
+/** The id the Worker knows a device by: the same short hash of its address that the Worker computes. */
+function shortIdOf(endpoint) {
+  let hash = 2166136261;
+  for (let at = 0; at < endpoint.length; at += 1) {
+    hash ^= endpoint.charCodeAt(at);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36).padStart(7, "0");
+}
+
+/** The push Worker's address, from the push function (which tells only its host, never its key). */
+async function pushWorkerAddress() {
+  const response = await api("/functions/v1/push", { method: "GET" });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body || !body.configured || typeof body.host !== "string" || !body.host) {
+    throw new Error("The push function has no Worker set up yet, so there is nothing to subscribe to.");
+  }
+  return "https://" + body.host;
+}
+
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+async function currentPush() {
+  if (!canPush()) return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+
+async function showPushState() {
+  const button = $("push-on");
+  const note = $("push-state");
+  if (!canPush()) {
+    button.disabled = true;
+    note.textContent = "This browser cannot take push notifications. On iPhone, add the app to the Home Screen and open it from there.";
+    return;
+  }
+  const on = !!(await currentPush().catch(() => null));
+  button.textContent = on ? "Turn off" : "Turn on";
+  button.dataset.on = on ? "true" : "false";
+  note.textContent = on
+    ? "On for this phone. Job news arrives as a push, with the number on the app icon."
+    : "Off. Turn it on to get job news as a push, with the number of unread notifications on the app icon.";
+}
+
+async function turnOnPush() {
+  const standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !standalone) {
+    throw new Error("On iPhone, add this app to the Home Screen first (Share, then Add to Home Screen), then open it from there.");
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") throw new Error("Notifications were " + permission + ". Allow them in this app's settings, then try again.");
+
+  const worker = await pushWorkerAddress();
+  const registration = await navigator.serviceWorker.ready;
+  const key = await fetch(worker + "/key").then((r) => r.json()).catch(() => ({}));
+  if (!key || !key.publicKey) throw new Error("The push Worker has no key yet.");
+  const subscription = (await registration.pushManager.getSubscription())
+    || (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesOf(key.publicKey) }));
+  const kept = await fetch(worker + "/subscribe", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(subscription.toJSON()),
+  });
+  if (!kept.ok) throw new Error("The push Worker answered " + kept.status + ".");
+
+  // Named, as the planner's Users list would: only a device called PHONE is pushed job news.
+  await rest("POST", "/pwa_subscribers?on_conflict=worker,sub_id", {
+    worker: REGISTER.worker,
+    sub_id: shortIdOf(subscription.endpoint),
+    service: new URL(subscription.endpoint).host.slice(0, 120),
+    label: PHONE_LABEL,
+    gone_at: null,
+  }, "resolution=merge-duplicates,return=minimal");
+}
+
+async function turnOffPush() {
+  const subscription = await currentPush();
+  if (!subscription) return;
+  const id = shortIdOf(subscription.endpoint);
+  await subscription.unsubscribe();
+  try {
+    await rest("PATCH", "/pwa_subscribers?worker=eq." + encodeURIComponent(REGISTER.worker) + "&sub_id=eq." + encodeURIComponent(id), { gone_at: new Date().toISOString() }, "return=minimal");
+  } catch { /* the Worker forgets a dropped device on its next send */ }
+}
+
+$("push-on").addEventListener("click", async () => {
+  const button = $("push-on");
+  const wasOn = button.dataset.on === "true";
+  button.disabled = true;
+  say("push-said", "Working…");
+  try {
+    if (wasOn) await turnOffPush(); else await turnOnPush();
+    say("push-said", wasOn ? "Turned off." : "Turned on. This phone is named " + PHONE_LABEL + ".", "ok");
+  } catch (error) {
+    say("push-said", error.message, "bad");
+  } finally {
+    button.disabled = false;
+    await showPushState();
+  }
+});
+
+/* ---------------------------------------------------------------------------
  *  Updating the app, and showing which version is running.   (MBC-002)
  *
  *  A PWA cannot overwrite itself the way a store app does, but it can be
@@ -3612,7 +3789,7 @@ if ("serviceWorker" in navigator) {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.16";
+var APP_VERSION = "2026.12.17";   // MBC-007/008/009
 
 $("version").textContent = "v" + APP_VERSION;
 

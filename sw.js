@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v11";  // bumped for GMG-015/MBC-006
+const CACHE = "mobile-controller-shell-v12";  // bumped for MBC-007/008
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -26,6 +26,36 @@ self.addEventListener("activate", (event) => {
     ),
   );
   self.clients.claim();
+});
+
+/* MBC-007, MBC-008. A push from the project's job notifications: shown, and the number on the app's icon set, with the
+   app closed. The number is how many notifications are unread; 0 clears it. Setting it is best effort -- the notification is
+   shown whatever happens to the number. */
+self.addEventListener("push", (event) => {
+  let said = {};
+  try { said = event.data ? event.data.json() : {}; } catch (error) { said = { body: event.data ? event.data.text() : "" }; }
+  if (!said || typeof said !== "object") said = {};
+
+  const shown = self.registration.showNotification(said.title || "Mobile Controller", {
+    body: said.body || "",
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+  });
+  const counted = (async () => {
+    if (!Number.isInteger(said.badge) || said.badge < 0 || !self.navigator || !("setAppBadge" in self.navigator)) return;
+    try { await (said.badge > 0 ? self.navigator.setAppBadge(said.badge) : self.navigator.clearAppBadge()); } catch (error) { /* not allowed */ }
+  })();
+  event.waitUntil(Promise.all([shown, counted]));
+});
+
+// A tap opens the app, or brings the one that is open to the front. The push's own address is not used: it is a Worker
+// address for other sites, and this app lives under its own path.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
+    for (const tab of open) if ("focus" in tab) return tab.focus();
+    return self.clients.openWindow(self.registration.scope);
+  }));
 });
 
 self.addEventListener("fetch", (event) => {
