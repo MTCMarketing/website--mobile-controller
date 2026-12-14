@@ -1,0 +1,16 @@
+/* The few classes the core's screens need beyond what the host app already styles (.card .setting .flat .danger .said
+   .row .ask .pill .bar .check). Colours are the host's variables, with fallbacks so it also looks right on its own. */
+.pc-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(15, 23, 41, .5); }
+.pc-dialog { width: min(100%, 440px); max-height: 90vh; overflow: auto; padding: 18px; border: 1px solid var(--line, #e4e8ee); border-radius: 14px; background: var(--card, #fff); color: var(--ink, #16202c); box-shadow: 0 12px 40px rgba(15, 23, 41, .3); }
+.pc-dialog h3 { margin: 0 0 8px; font-size: 17px; }
+.pc-dialog input[type="password"], .pc-dialog input[type="text"], .pc-dialog textarea, .pc-dialog select { width: 100%; }
+.pc-actions { justify-content: flex-end; margin-top: 14px; }
+.pc-sub { margin: 14px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted, #586374); }
+.pc-plan, .pc-details { margin-top: 10px; padding: 10px; border: 1px solid var(--line, #e4e8ee); border-radius: 10px; }
+.pc-token { margin-top: 8px; }
+.pc-token input { flex: 1 1 200px; min-width: 0; }
+.pc-mask { letter-spacing: 2px; color: var(--muted, #586374); }
+.pc-secret { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg, #f6f8fb); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.pc-section-title { margin: 0 0 6px; font-size: 14px; }
+/* A host may style label text as a small heading (upper case). In a dialog a tick-box's label is a sentence: leave it as written. */
+.pc-dialog label.check span { display: inline; margin: 0; text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 400; color: inherit; }

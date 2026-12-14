@@ -1,0 +1,10 @@
+[
+  {
+    "name": "MBC Security plugin release key (v1)",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJyiyEDrilVtaWX8xq/Vhjp4IwoYN93SZcIMnqMyAw27qhme3jXmkBLodAgjipmkn1QZPwPWfLEig9/DpmLYUXg=="
+  },
+  {
+    "name": "MBC Database plugin release key (v1)",
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEl1Xl7f3STNpWKSZHKhMEFaqOHUrnElyxMe0tQYAAYeVRFSFl16WaF6V9MJ3Z2y2SInYJLL9WikPEStFDhSXjQw=="
+  }
+]

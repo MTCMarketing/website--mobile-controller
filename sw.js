@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v12";  // bumped for MBC-007/008
+const CACHE = "mobile-controller-shell-v17";  // bumped for the sealed sign-in (session.js) and the job number / GPS id on the Jobs screen
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,6 +6,13 @@ const APP_SHELL = [
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",
+  "./session.js",
+  "./tables.js",
+  "./plugins.js",
+  "./trusted-keys.json",
+  "./vendor/dexie.min.js",
+  "./vendor/pwa-core.js",
+  "./vendor/pwa-core.css",
 ];
 
 self.addEventListener("install", (event) => {

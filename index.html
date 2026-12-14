@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/pwa-core.css">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
   :root {
@@ -29,6 +30,9 @@
     --done-bg: #ecfdf3;
     --btn: #1d4ed8;
     --btn-bad: #c0462f;
+    --red-bg: #fddcdc;
+    --red-ink: #a32a2a;
+    --red-line: #d64545;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -36,6 +40,7 @@
       --line: #2a3542; --muted: #93a1b1; --bg: #0f151c; --card: #161e27; --ink: #e8eef5;
       --accent: #5b8def; --verified: #3fbf86; --warn: #f0a04b; --bad: #ef7a63; --ok: #4cc58a;
       --btn: #2955c9; --btn-bad: #b43f2a;
+      --red-bg: #3b1c1c; --red-ink: #ff9b9b; --red-line: #c84a4a;
     }
   }
   * { box-sizing: border-box; }
@@ -74,6 +79,20 @@
   .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line); }
   .setting:first-of-type { border-top: 0; }
   .setting b { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* MBC-010. The Data card: one block per table, with its source underneath. */
+  .data-table { padding: 12px 0; border-top: 1px solid var(--line); }
+  .data-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .data-head strong { font-size: 14px; overflow-wrap: anywhere; }
+  .data-head b { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .data-table small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .data-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; }
+  .data-field { margin-bottom: 0; }
+  .data-field > span { display: inline; margin: 0; color: inherit; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .data-field select { min-width: 0; max-width: 62%; }
+  .data-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .data-actions button { flex: 0 1 auto; }
+  .data-status { margin: 8px 0 0; font-size: 12.5px; }
+  .data-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 
   .card {
     padding: 14px 16px;
@@ -181,6 +200,9 @@
   .job-head .doing[data-tone="failed"] { color: var(--bad); border-color: var(--bad); }
   .job-head .chev { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform .15s; }
   li.job[data-open="true"] .chev { transform: rotate(180deg); }
+  /* The job's GPS id (its source), so a card can be matched to the Running now line at a glance. An opened card shows it in its body instead. */
+  .job-head .src { display: block; margin: 3px 0 0; color: var(--muted); font-size: 12px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  li.job[data-open="true"] .job-head .src { display: none; }
   .job-head .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
   li.job[data-open="true"] .mini { display: none; }
   .mini-meter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -353,13 +375,22 @@
      it is a control, not a record of something read. */
   .tag-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .tag-chip { padding: 5px 12px; border: 1px solid var(--tag-color); border-radius: 999px; background: var(--tag-color); color: #fff; font-size: 13px; font-weight: 600; }
+  /* A chip is a pressed button while it is on, and the general rule for those turns text and border blue: on a coloured chip
+     that was blue on orange. The chip keeps its own colours. */
+  .tag-chip[aria-pressed="true"] { border-color: var(--tag-color); color: #fff; }
   .tag-chip.is-off { background: transparent; color: var(--tag-color); opacity: 0.55; }
+  /* The "no update for an hour" notification (job-quiet) reads as a warning: red text, red border, light red background. */
+  .tag-chip[data-tag="job-quiet"], .tag-badge[data-tag="job-quiet"] { background: var(--red-bg); border: 1px solid var(--red-line); color: var(--red-ink); }
+  .tag-chip[data-tag="job-quiet"][aria-pressed="true"] { border-color: var(--red-line); color: var(--red-ink); }
+  .tag-chip[data-tag="job-quiet"].is-off { background: transparent; }
   .tag-badge { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px; background: var(--tag-color); color: #fff; font-size: 12px; font-weight: 600; vertical-align: middle; }
   .tag-badge.is-read { opacity: 0.5; }
   .payload-card { margin-top: 12px; }
   .log-card { cursor: pointer; }  /* GMG-014: a click toggles its own times */
 
   .hidden { display: none; }
+  /* Until the sealed sign-in session has been read, neither the sign-in form nor the connection form is shown: a signed-in phone never flashes them. */
+  body[data-session="loading"] #login, body[data-session="loading"] #setup-wrap { visibility: hidden; }
 
   /* GMG-013. The switch at the foot of the trackers screen, and what it brings
      out. Delete is said twice before it happens. */
@@ -375,7 +406,7 @@
   .tracker-form .said { margin: 8px 0 0; }
 </style>
 </head>
-<body>
+<body data-session="loading">
 <main>
   <div class="app-head">
     <div>
@@ -447,7 +478,8 @@
   </section>
 
   <!-- ── settings (MBC-003) ────────────────────────────────────────── -->
-  <section class="card hidden" id="settings">
+  <section class="plain hidden" id="settings">
+   <div class="card">
     <h2>Settings</h2>
     <!-- MBC-002. The version is on screen so an update can be seen to take,
          and the button pulls the newest shell as simply as a PWA allows. -->
@@ -471,8 +503,12 @@
       <button class="flat" id="push-on" type="button">Turn on</button>
     </div>
     <p class="said" id="push-state"></p>
+    <!-- What the SERVER says about push delivery (booleans and counts: no secret is ever sent here), so a push that is not set up is seen, not silent. -->
+    <p class="said" id="push-server" role="status"></p>
     <!-- MBC-009. What the project says is switched on for this phone, so a missing tab is explained rather than a mystery. -->
     <p class="said" id="features-state"></p>
+    <!-- The sign-in is kept encrypted on this device (session.js), or, where the browser cannot do that, not kept: this says which. -->
+    <p class="said" id="session-state"></p>
     <p class="said" id="push-said" role="status" aria-live="polite"></p>
     <!-- ETK-092. Hidden once it is already installed, since the button
          would then do nothing anybody could see. -->
@@ -483,6 +519,15 @@
     <p class="said" id="install-said" role="status" aria-live="polite"></p>
     <!-- GMG-010. The trackers' password, shown once Trackers is shared. -->
     <div id="vault-box" class="hidden"></div>
+   </div>
+
+   <!-- MBC-010, MBC-011. The Data screen (every table, where its data comes from, sync, encryption, administration) is drawn here by the Database plugin. -->
+   <div id="data-box"></div>
+
+   <!-- MBC-011. Plugins: what the app is extended with. Installed, updated and rolled back here, from GitHub or a ZIP. -->
+   <div id="plugins-box"></div>
+   <!-- The screens the plugins add to Settings (the Security plugin's keys and API credentials). -->
+   <div id="plugin-sections"></div>
   </section>
 
   <!-- ── the jobs ──────────────────────────────────────────────────── -->
@@ -522,7 +567,7 @@
   <section class="plain hidden" id="trackers">
     <!-- GMG-011. The buttons and the log are one screen; this switch is the way between them. -->
     <div class="card-head">
-      <div class="tabs" role="tablist" aria-label="Trackers and tasks">
+      <div class="tabs" id="tracker-tabs" role="tablist" aria-label="Trackers and tasks">
         <button type="button" role="tab" id="tab-trackers" aria-selected="true" aria-controls="pane-trackers">Trackers</button>
         <button type="button" role="tab" id="tab-tasks" aria-selected="false" aria-controls="pane-tasks">Tasks</button>
         <button type="button" role="tab" id="tab-log" aria-selected="false" aria-controls="pane-log">Tracker log</button>
@@ -588,6 +633,14 @@
   </section>
 </main>
 
+<!-- MBC-011. What the app is built on, copied into vendor/ by scripts/vendor.mjs: Dexie and the plugin core. Then this app's own
+     tables, and the plugin host. The database engine, its Data screen and the security tools are PLUGINS, installed from GitHub
+     releases (or a ZIP) in Settings, Plugins. -->
+<script src="vendor/dexie.min.js"></script>
+<script src="session.js"></script>
+<script src="vendor/pwa-core.js"></script>
+<script src="tables.js"></script>
+<script src="plugins.js"></script>
 <script>
 /* ============================================================
  *  Mobile Controller.
@@ -633,9 +686,69 @@ const EVERY_MS = 10000;
 const $ = (id) => document.getElementById(id);
 
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const write = (next) => { try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {} };
 
-let state = { ...SCRAPER, ...read() };
+/*
+ * The sign-in session (access token, refresh token, email) is NOT kept with the settings. It is sealed on this device (session.js):
+ * encrypted with a key the browser will use but not hand over. The settings (project address, timezone, devices ...) stay as they were.
+ * Where the browser cannot seal it, it is held in memory for that page only and the Settings says so: it is never written in the clear.
+ * What this does and does not protect against is written at the top of session.js and in the README.
+ */
+const SECRET_FIELDS = ["token", "refresh", "who"];
+const settingsOf = (all) => { const kept = { ...all }; for (const field of SECRET_FIELDS) delete kept[field]; return kept; };
+let sessionMode = "loading";          // "sealed" (kept, encrypted) | "memory" (this page only) | "loading" (boot has not decided yet)
+let sessionQueue = Promise.resolve();
+
+/** Saves the settings and seals the session. Resolves once the session is kept, or has been given up on (and said so). */
+const write = (next) => {
+  try { localStorage.setItem(KEY, JSON.stringify(settingsOf(next))); } catch {}
+  const secrets = { token: next.token || "", refresh: next.refresh || "", who: next.who || "" };
+  sessionQueue = sessionQueue.then(async () => {
+    if (sessionMode !== "sealed") return;                 // loading: boot decides; memory: nothing may be written
+    try { if (secrets.token) await MCSession.save(secrets); else await MCSession.clear(); }
+    catch (error) { sessionMode = "memory"; showSessionState(); }
+  });
+  return sessionQueue;
+};
+
+let state = { ...SCRAPER, ...settingsOf(read()) };
+
+function showSessionState() {
+  const line = $("session-state");
+  if (!line) return;
+  line.textContent = sessionMode === "sealed" ? "Your sign-in is kept encrypted on this device."
+    : sessionMode === "memory" ? "This browser cannot keep your sign-in safely (encrypted storage is not available), so you will sign in again each time the app is closed."
+    : "";
+}
+
+/**
+ * Reads the sealed session before anything is shown. An older version kept it in the clear: that copy is sealed, READ BACK, and only
+ * then removed. If sealing is not possible the plain copy is removed all the same and the session is held in memory for this page.
+ */
+async function bootSession() {
+  const old = read();
+  const legacy = old.token ? { token: old.token, refresh: old.refresh || "", who: old.who || "" } : null;
+  let session = null;
+  if (!MCSession.available()) {
+    sessionMode = "memory";
+  } else {
+    try {
+      if (legacy) {
+        await MCSession.save(legacy);
+        const back = await MCSession.load();
+        if (!back.session || back.session.token !== legacy.token) throw new Error("The sealed copy could not be read back.");
+        session = back.session;
+      } else {
+        session = (await MCSession.load()).session;
+      }
+      sessionMode = "sealed";
+    } catch (error) {
+      sessionMode = "memory";
+    }
+  }
+  if (!session && legacy && sessionMode === "memory") session = legacy;
+  if (session) state = { ...state, token: session.token, refresh: session.refresh, who: session.who };
+  if (SECRET_FIELDS.some((field) => field in old)) { try { localStorage.setItem(KEY, JSON.stringify(settingsOf(old))); } catch {} }
+}
 let where = "dashboard";
 let jobs = [];
 const expandedJobs = new Set();  // MBC-003: the jobs shown in full, kept over the list's redraws, so nothing folds on its own
@@ -746,7 +859,7 @@ $("go").addEventListener("click", async () => {
       return say("login-said", "That email and password do not match.", "bad");
     }
     state = { ...state, token: got.answer.access_token, refresh: got.answer.refresh_token || "", who: email };
-    write(state);
+    await write(state);
     say("login-said", "");
     show();
   } catch (error) {
@@ -811,6 +924,8 @@ function go(next) {
     if (!featuresLoaded) void loadFeatures().then(() => { if (where === "trackers") showTrackerTab(trackerTab); });
   }
   else if (next === "settings") {
+    void showPlugins();
+    void showPushServer();
     void showPushState();
     void (async () => {
       if (!featuresLoaded) await loadFeatures();
@@ -839,7 +954,7 @@ async function renew() {
     const got = await token({ refresh_token: state.refresh }, "refresh_token");
     if (!got.ok) return false;
     state = { ...state, token: got.answer.access_token, refresh: got.answer.refresh_token || state.refresh };
-    write(state);
+    await write(state);       // the new refresh token is single-use: it must be kept before anything else relies on it
     return true;
   } catch {
     return false;
@@ -1204,7 +1319,7 @@ function drawActive() {
   for (const machine of [...new Set(jobs.map((job) => job.machine))].sort()) {
     const busy = jobs.filter((job) => job.machine === machine && workOf(job));
     for (const job of busy) {
-      const li = element("li", "", machine + " | " + job.source + " | " + workOf(job));
+      const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + workOf(job));
       li.dataset.machine = machine;
       li.dataset.work = workOf(job);
       if (job.status === "running" && job.updated) {
@@ -1440,7 +1555,7 @@ function jobHead(job, row) {
 
   const mini = element("span", "mini");
   mini.append(miniMeter("scraped", "Scrape", job.scraped), miniMeter("verified", "Verify", verifiedMeter(job).value));
-  head.append(line, mini);
+  head.append(line, element("span", "src", job.source), mini);
 
   head.addEventListener("click", () => {
     const open = row.dataset.open !== "true";
@@ -2243,6 +2358,7 @@ function drawTagFilter() {
   for (const { tag, color } of notifyTags) {
     const chip = element("button", "tag-chip" + (hidden.has(tag) ? " is-off" : ""), tag);
     chip.type = "button";
+    chip.dataset.tag = tag;
     chip.style.setProperty("--tag-color", color);
     chip.setAttribute("aria-pressed", hidden.has(tag) ? "false" : "true");
     chip.addEventListener("click", () => toggleTag(tag));
@@ -2274,6 +2390,7 @@ function drawAlerts() {
     // MBC-005. Full colour unread, half as bright once it has been opened.
     if (row.tag) {
       const tagEl = element("span", "tag-badge", row.tag);
+      tagEl.dataset.tag = row.tag;
       tagEl.style.setProperty("--tag-color", tagColor(row.tag));
       tagEl.classList.toggle("is-read", !!row.seen_at);
       titleLine.append(tagEl);
@@ -2363,6 +2480,7 @@ function drawAlert() {
   const titleLine = element("h3", "");
   if (shown.tag) {
     const tagEl = element("span", "tag-badge", shown.tag);
+    tagEl.dataset.tag = shown.tag;
     tagEl.style.setProperty("--tag-color", tagColor(shown.tag));
     tagEl.classList.toggle("is-read", !!shown.seen_at);
     titleLine.append(tagEl);
@@ -2713,6 +2831,8 @@ function applyFeatures() {
   $("tab-trackers").classList.toggle("hidden", !show(features.trackers));
   $("tab-log").classList.toggle("hidden", !show(features.trackers));
   $("tab-tasks").classList.toggle("hidden", !show(features.tasks));
+  // MDC-012. The bar itself has a border and rounded corners: with every tab hidden it was left on screen as a small empty circle.
+  $("tracker-tabs").classList.toggle("hidden", !show(features.trackers) && !show(features.tasks));
   showFeaturesState();
 }
 
@@ -3661,6 +3781,87 @@ if ("serviceWorker" in navigator) {
 }
 
 /* ---------------------------------------------------------------------------
+ *  Data and plugins.   (MBC-010, MBC-011)
+ *
+ *  Settings has two things in it that are not this file's: the Data screen (every table, where its data comes from, sync,
+ *  encryption, administration), which belongs to the DATABASE PLUGIN, and the Plugin Manager and the Security screens, which
+ *  belong to the plugin core and the SECURITY PLUGIN. This file only gives them what is this app's: its tables (tables.js)
+ *  and how to talk to its project (remoteLink). Plugins are installed in Settings, Plugins, from a GitHub release or a ZIP,
+ *  and need no rebuild of the app.
+ * ------------------------------------------------------------------------ */
+const hostOf = (address) => { try { return new URL(address).host; } catch { return address; } };
+/** The project's url-id: the part of its address before .supabase.co. */
+const projectId = () => hostOf(state.url).split(".")[0];
+/** The project, as the database plugin wants it: its url-id, who is signed in, and a way to send it a call. */
+const remoteLink = () => ({ id: projectId(), user: state.who || "", request: (path, init) => api("/rest/v1" + path, init) });
+
+let dataScreen = null;
+let dataScreenFor = null;
+
+/** Draws the Database plugin's Data screen when that plugin is on; otherwise says what is missing. */
+async function showDataScreen() {
+  const core = await pluginsReady;
+  const box = $("data-box");
+  const manager = core ? core.service("database.manager") : null;
+  if (!manager) {
+    if (dataScreen) { dataScreen.destroy(); dataScreen = null; dataScreenFor = null; }
+    box.replaceChildren(element("div", "card", core ? (pluginSeedProblem ? pluginSeedProblem + " " : "") + "The Data screen comes from the Database plugin, which is not installed or is turned off. Install it below, in Plugins." : "The plugin system could not start in this browser."));
+    return;
+  }
+  if (dataScreenFor === manager) return;
+  if (dataScreen) dataScreen.destroy();
+  box.replaceChildren();
+  await manager.create({ name: "data.db", tables: MBC_TABLES });
+  dataScreen = manager.mountData(box, {
+    name: "data.db",
+    connections: [{ id: "scraper", name: "Supabase " + projectId() + " (scraper project)", link: remoteLink }],
+    screensUseRemote: true,
+  });
+  dataScreenFor = manager;
+}
+
+/**
+ * What the project says about push delivery (the push_status() function in notifications-jobs.sql): are the Worker's address and key in
+ * Vault, is a phone subscribed, is the quiet-job check scheduled, did the last push go. Booleans and counts only: no secret ever
+ * reaches this page. Without it a push that is not set up fails without a word, because the inbox row is all that is left of it.
+ */
+async function showPushServer() {
+  const line = $("push-server");
+  if (!line || !state.token) return;
+  let text = "", bad = false;
+  try {
+    const response = await api("/rest/v1/rpc/push_status", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    if (response.status === 404) { text = "Push diagnostics are not installed on the server: run notifications-jobs.sql again."; bad = true; }
+    else if (!response.ok) { text = "Could not read the server's push status."; bad = true; }
+    else {
+      const st = await response.json();
+      const problem = st.last_problem, sent = st.last_sent_at;
+      const missing = [st.url_set === false ? "the Worker address" : "", st.key_set === false ? "the Worker key" : ""].filter(Boolean);
+      if (missing.length) { text = "Server push is NOT set up: " + missing.join(" and ") + " missing in Vault. Notifications still reach the inbox, but no push is sent."; bad = true; }
+      else if (st.phones === 0) { text = "Server push is set up, but no phone is subscribed. Turn on Push on this phone."; bad = true; }
+      else if (st.cron && st.cron.scheduled === false) { text = "The check for quiet jobs is not scheduled (pg_cron). Completions still push; a job that goes quiet will not."; bad = true; }
+      else if (problem && (!sent || problem.at > sent)) { text = "The last push did not go: " + problem.reason; bad = true; }
+      else text = "Server push is ready" + (sent ? ". Last sent " + new Date(sent).toLocaleString() + "." : ". Nothing has been sent yet.");
+    }
+  } catch (error) { text = ""; }
+  line.textContent = text;
+  line.classList.toggle("bad", bad);
+}
+
+/** The Plugin Manager and the screens plugins add to Settings, drawn once; they keep themselves up to date. */
+let pluginScreens = false;
+async function showPlugins() {
+  const core = await pluginsReady;
+  if (core && !pluginScreens) {
+    pluginScreens = true;
+    PWACore.mountPluginManager($("plugins-box"), core, { tokens: pluginTokens });
+    PWACore.mountPluginSections($("plugin-sections"), core);
+    core.ui.onChange(() => { void showDataScreen(); });      // a plugin arriving, going or being turned off changes what the Data screen can be
+  }
+  await showDataScreen();
+}
+
+/* ---------------------------------------------------------------------------
  *  Push notifications on this phone.   (MBC-007, MBC-008)
  *
  *  The project sends job news (a scrape or verify completing, an ingest finishing,
@@ -3789,7 +3990,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.17";   // MBC-007/008/009
+var APP_VERSION = "2026.12.22";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
@@ -3851,7 +4052,12 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-show();
+// Nothing is shown until the sealed session has been read, so a signed-in phone never flashes the sign-in form.
+bootSession().catch(() => { sessionMode = "memory"; }).finally(() => {
+  document.body.removeAttribute("data-session");
+  showSessionState();
+  show();
+});
 </script>
 </body>
 </html>
