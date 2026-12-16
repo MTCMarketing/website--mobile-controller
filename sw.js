@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v19";  // bumped for MBC-013 (bulk actions), MBC-014 (tag and bar colours), MBC-015 (folded Data and Plugins)
+const CACHE = "mobile-controller-shell-v20";  // bumped for MBC-016 (key storage: keystorage.js, keystorage-ui.js)
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,8 @@ const APP_SHELL = [
   "./session.js",
   "./tables.js",
   "./plugins.js",
+  "./keystorage.js",
+  "./keystorage-ui.js",
   "./trusted-keys.json",
   "./vendor/dexie.min.js",
   "./vendor/pwa-core.js",

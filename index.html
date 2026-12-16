@@ -345,6 +345,18 @@
   details.fold[open] > summary { margin-bottom: 12px; }
   details.fold[open] > summary .chev { transform: rotate(180deg); }
   /* the heading of the card inside says what the summary already says */
+  /* MBC-016. Key storage: each key is a button with its name, and its description under it; the prompt is a dialog. */
+  .key-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
+  .key-none { color: var(--muted); font-size: 13px; }
+  button.key-row { display: block; width: 100%; padding: 10px 14px; text-align: left; font-weight: 400; }
+  button.key-row b { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  button.key-row span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  dialog.key-dialog { width: min(420px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+  dialog.key-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  dialog.key-dialog h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+  dialog.key-dialog .key-desc { margin: 0 0 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  dialog.key-dialog .key-shown { width: 100%; font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  dialog.key-dialog .key-delete { margin-top: 14px; min-height: 36px; padding: 4px 12px; font-size: 13px; }
   details.fold #data-card > h2:first-child, details.fold #plugins-box > .card:first-child > h2:first-child { display: none; }
   /* GMG-011. A small switch between the buttons and the log. */
   .tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
@@ -540,6 +552,8 @@
    <details class="fold" id="data-fold">
      <summary><span>Data</span><span class="chev"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></summary>
      <div id="data-box"></div>
+     <!-- MBC-016. Keys kept on this phone, each sealed with a password (keystorage.js, keystorage-ui.js). Other screens find them by name through window.MBCKeys. -->
+     <div id="key-storage-box"></div>
    </details>
 
    <!-- MBC-011. Plugins: what the app is extended with. Installed, updated and rolled back here, from GitHub or a ZIP. And the screens the
@@ -663,6 +677,8 @@
 <script src="vendor/pwa-core.js"></script>
 <script src="tables.js"></script>
 <script src="plugins.js"></script>
+<script src="keystorage.js"></script>
+<script src="keystorage-ui.js"></script>
 <script>
 /* ============================================================
  *  Mobile Controller.
@@ -4108,7 +4124,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.24";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.25";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
