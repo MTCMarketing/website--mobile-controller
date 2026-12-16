@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v17";  // bumped for the sealed sign-in (session.js) and the job number / GPS id on the Jobs screen
+const CACHE = "mobile-controller-shell-v19";  // bumped for MBC-013 (bulk actions), MBC-014 (tag and bar colours), MBC-015 (folded Data and Plugins)
 const APP_SHELL = [
   "./",
   "./index.html",
