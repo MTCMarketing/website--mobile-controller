@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v20";  // bumped for MBC-016 (key storage: keystorage.js, keystorage-ui.js)
+const CACHE = "mobile-controller-shell-v21";  // bumped for MBC-016(b): the Key Manager apart from Data, with a key's details and a changeable password
 const APP_SHELL = [
   "./",
   "./index.html",

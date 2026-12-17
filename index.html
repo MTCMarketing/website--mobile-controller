@@ -355,8 +355,14 @@
   dialog.key-dialog::backdrop { background: rgba(0, 0, 0, .5); }
   dialog.key-dialog h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
   dialog.key-dialog .key-desc { margin: 0 0 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  dialog.key-dialog .key-shown { width: 100%; font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
-  dialog.key-dialog .key-delete { margin-top: 14px; min-height: 36px; padding: 4px 12px; font-size: 13px; }
+  /* The key, and its stored (encrypted) value: 16px, so a phone does not zoom in when one is pressed. */
+  .key-shown { width: 100%; font: 16px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  #key-card h3 { margin: 14px 0 6px; font-size: 15px; }
+  #key-card > button.flat:first-child { margin-bottom: 4px; }
+  dl.key-facts { margin: 8px 0; display: grid; gap: 10px; }
+  dl.key-facts dt { color: var(--muted); font-size: 12px; }
+  dl.key-facts dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  .key-part { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
   details.fold #data-card > h2:first-child, details.fold #plugins-box > .card:first-child > h2:first-child { display: none; }
   /* GMG-011. A small switch between the buttons and the log. */
   .tabs { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
@@ -552,7 +558,12 @@
    <details class="fold" id="data-fold">
      <summary><span>Data</span><span class="chev"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></summary>
      <div id="data-box"></div>
-     <!-- MBC-016. Keys kept on this phone, each sealed with a password (keystorage.js, keystorage-ui.js). Other screens find them by name through window.MBCKeys. -->
+   </details>
+
+   <!-- MBC-016, MBC-016(b). The Key Manager, apart from Data: the keys kept on this phone, each sealed with a password (keystorage.js, keystorage-ui.js). Shut until opened.
+        Other screens find the keys by name through window.MBCKeys. -->
+   <details class="fold" id="keys-fold">
+     <summary><span>Key Manager</span><span class="chev"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></summary>
      <div id="key-storage-box"></div>
    </details>
 
@@ -2761,6 +2772,7 @@ const locked = () => !!vault && !vaultKey;
  * showing two days of entries.
  */
 const effectiveTimeZone = () => state.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+window.mbcTimeZone = effectiveTimeZone;      // MBC-016(b): the Key Manager shows its dates in the timezone chosen here
 
 /** Today as the chosen timezone's calendar day, so a late press does not land on tomorrow. */
 function localDay(date = new Date()) {
@@ -4124,7 +4136,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.25";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.26";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

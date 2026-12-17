@@ -19,6 +19,8 @@
  *               that is on the screen or in the clipboard: once shown it is as readable as any text. A lost password cannot be
  *               recovered; the key has to be added again.
  *
+ *  The password can be changed (it needs the current one): the key is opened and sealed again under the new one, with a salt and IV of their own.
+ *
  *  Other parts of the app find keys here by NAME: list() and find() return names and descriptions only, never a key; reveal() returns a
  *  key to a caller that has the password. Plain IndexedDB and WebCrypto: nothing here depends on Dexie, the plugin host or any plugin,
  *  so it is there whatever plugins are installed.
@@ -52,7 +54,18 @@
   const isText = (v) => typeof v === "string";
 
   /** What a caller may see of a record: never the sealed key, its salt or its IV. */
-  const publicOf = (r) => ({ id: r.id, name: r.name, description: r.description, createdAt: r.createdAt });
+  const publicOf = (r) => ({ id: r.id, name: r.name, description: r.description, createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt });
+  const base64 = (bytes) => {
+    let text = "";
+    for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode.apply(null, bytes.subarray(at, at + 8192));
+    return btoa(text);
+  };
+  const sameBytes = (a, b) => a instanceof Uint8Array && b instanceof Uint8Array && a.length === b.length && a.every((byte, at) => byte === b[at]);
+  const passwordRule = (password) => {
+    if (!isText(password) || [...password].length < LIMITS.passwordMin || [...password].length > LIMITS.passwordMax) {
+      throw new KeyStorageError("BAD_PASSWORD_RULE", "The password is " + LIMITS.passwordMin + " to " + LIMITS.passwordMax + " characters. It is not saved, and it cannot be recovered.");
+    }
+  };
 
   function check(options) {
     if (!available()) throw new KeyStorageError("UNAVAILABLE", "This browser cannot keep encrypted keys (it has no IndexedDB or no WebCrypto).");
@@ -123,7 +136,7 @@
       return recordFor(await run("readonly", (store) => store.index("nameKey").get(nameKeyOf(idOrName.trim()))));
     }
 
-    return {
+    const api = {
       available,
       limits: LIMITS,
       KeyStorageError,
@@ -140,9 +153,7 @@
         const secret = isText(spec.secret) ? spec.secret.trim() : "";
         if (secret === "" || secret.length > LIMITS.secret) throw new KeyStorageError("BAD_KEY", "Enter the key (up to " + LIMITS.secret + " characters).");
         const password = spec.password;
-        if (!isText(password) || [...password].length < LIMITS.passwordMin || [...password].length > LIMITS.passwordMax) {
-          throw new KeyStorageError("BAD_PASSWORD_RULE", "The password is " + LIMITS.passwordMin + " to " + LIMITS.passwordMax + " characters. It is not saved, and it cannot be recovered.");
-        }
+        passwordRule(password);
 
         const id = hex(randomBytes(16));
         const salt = randomBytes(16), iv = randomBytes(12);
@@ -150,7 +161,7 @@
         const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aadFor(id) }, key, enc.encode(secret)));
         const now = new Date().toISOString();
         const record = {
-          id, name, nameKey: nameKeyOf(name), description: description.trim(), createdAt: now,
+          id, name, nameKey: nameKeyOf(name), description: description.trim(), createdAt: now, updatedAt: now,
           version: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: rounds, salt }, iv, sealed,
         };
         try {
@@ -197,6 +208,50 @@
         }
       },
 
+      /**
+       * Everything that is stored about one key, for the person to read: its name and description, when it was last updated, how it is sealed, and the sealed
+       * value itself (base64) with the salt and IV beside it. None of that opens the key without the password, and none of it is secret. Never the key.
+       */
+      async details(idOrName) {
+        check();
+        const record = await lookup(idOrName);
+        const kdf = record.kdf || {};
+        const bytes = (value) => (value instanceof Uint8Array ? base64(value) : "");
+        return Object.assign(publicOf(record), {
+          cipher: "AES-256-GCM",
+          keyDerivation: kdf.name && kdf.hash ? kdf.name + "-" + kdf.hash : "",
+          rounds: Number.isInteger(kdf.iterations) ? kdf.iterations : 0,
+          sealed: bytes(record.sealed), salt: bytes(kdf.salt), iv: bytes(record.iv),
+        });
+      },
+
+      /**
+       * Seals the same key under a new password. Needs the current one (a wrong one changes nothing). The new seal has a salt and an IV of its own and the
+       * rounds a new key gets today, and it is written only if the record is still the one that was opened, so two tabs cannot overwrite each other's change.
+       */
+      async changePassword(idOrName, current, next) {
+        check();
+        passwordRule(next);
+        const record = await lookup(idOrName);
+        const secret = await api.reveal(record.id, current);
+        const salt = randomBytes(16), iv = randomBytes(12);
+        const key = await sealingKey(next, salt, rounds, "encrypt");
+        const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aadFor(record.id) }, key, enc.encode(secret)));
+        const updated = Object.assign({}, record, { kdf: { name: "PBKDF2", hash: "SHA-256", iterations: rounds, salt }, iv, sealed, updatedAt: new Date().toISOString() });
+        const db = await open();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE, "readwrite");
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => { db.close(); reject(tx.error || new KeyStorageError("CHANGED", "This key was changed or removed while its password was being changed. Nothing was saved; try again.")); };
+          const store = tx.objectStore(STORE);
+          const read = store.get(record.id);
+          read.onsuccess = () => { if (!read.result || !sameBytes(read.result.sealed, record.sealed)) tx.abort(); else store.put(updated); };
+        });
+        const entry = publicOf(updated);
+        told({ type: "changed", id: record.id });
+        return entry;
+      },
+
       /** Forgets a key for good. Resolves true when there was one. */
       async remove(idOrName) {
         check();
@@ -207,12 +262,13 @@
         return true;
       },
 
-      /** Calls fn({ type: "added" | "removed", id }) when a key is added or removed, here or in another tab. Returns the function that stops it. */
+      /** Calls fn({ type: "added" | "removed" | "changed", id }) when a key is added, removed or given a new password, here or in another tab. Returns the function that stops it. */
       onChange(fn) {
         listeners.add(fn);
         return () => listeners.delete(fn);
       },
     };
+    return api;
   }
 
   const shared = create();
