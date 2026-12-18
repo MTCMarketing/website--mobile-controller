@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v26";  // bumped for MBC-019: Callbacks read from Todoist
+const CACHE = "mobile-controller-shell-v27";  // bumped for MBC-021: a callback opens its own view; archive, delete and reschedule
 const APP_SHELL = [
   "./",
   "./index.html",

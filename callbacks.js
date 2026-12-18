@@ -108,10 +108,56 @@
   const stamp = (value) => { const at = typeof value === "string" ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : NaN; };
   const isDialer = (task) => (Array.isArray(task.labels) && task.labels.includes("dialer")) || /\[dialer:[^\]]*\]/.test(text(task.description));
 
+  /** A phone number as people read it: (206) 285-9656, or +1 (206) 285-9656 when it was given with the country code. Anything else is left as it was written. */
+  function formatPhone(raw) {
+    const written = text(raw);
+    const digits = written.replace(/\D/g, "");
+    const national = digits.length === 11 && digits[0] === "1" ? digits.slice(1) : digits;
+    if (national.length !== 10) return written;
+    return (national.length !== digits.length ? "+1 " : "") + "(" + national.slice(0, 3) + ") " + national.slice(3, 6) + "-" + national.slice(6);
+  }
+
+  const LABELED = /^([A-Za-z][A-Za-z0-9 /&'()?-]{0,40}?):\s+(.+)$/;
+  const CALL_BACK = /^call back on\s+(.+)$/i;
+  const TIMED = /\((client|your time)\)\s*$/i;
+
+  /**
+   * A messy comment as lines: { label, value } for each "Label: value", and { label: "", value } for the rest. The dialer writes a note as one run of text, its parts
+   * separated by " · ", and its call-back times as "Call back on <time> (client) · <time> (your time)". Each part becomes a line; a "Call back on ..." is its own line, and a
+   * time that follows one (its "(your time)" twin) is joined to it. Nothing is dropped or changed: only broken into lines.
+   */
+  function formatNote(raw) {
+    const flat = text(raw).replace(/\s*\n+\s*/g, " · ").replace(/\s+(?=Call back on\b)/g, " · ");
+    const lines = [];
+    for (const part of flat.split(/\s*·\s*/).map((p) => p.trim()).filter(Boolean)) {
+      const last = lines[lines.length - 1];
+      const labeled = LABELED.exec(part);
+      const callBack = CALL_BACK.exec(part);
+      if (!labeled && !callBack && last && TIMED.test(part) && /\(client\)\s*$/i.test(last.value)) { last.value += " / " + part; continue; }
+      if (callBack) lines.push({ label: "Call back", value: callBack[1] });
+      else if (labeled) lines.push({ label: labeled[1].trim(), value: labeled[2].trim() });
+      else lines.push({ label: "", value: part });
+    }
+    return lines;
+  }
+
+  /** The lines of a note in one short run for a list row: "Name: Levi · Top 3 services: ...", cut at a word near `max` characters. */
+  function summaryOf(lines, max = 160) {
+    const all = (Array.isArray(lines) ? lines : []).map((l) => (l.label ? l.label + ": " : "") + l.value).join(" · ");
+    if (all.length <= max) return all;
+    const cut = all.slice(0, max);
+    return cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(max / 2))).replace(/[\s·,;:-]+$/, "") + "…";
+  }
+
   function itemOf(task, kind, at, allDay) {
     const { note, number } = parseDescription(task.description);
     const who = text(task.content).replace(/^callback:\s*/i, "");
-    return { kind, id: kind + ":" + (task.task_id ?? task.id ?? at), at, allDay, title: who || number || (kind === "order" ? "Order" : "Callback"), note, number, business: "" };
+    const lines = formatNote(note);
+    return {
+      kind, id: kind + ":" + (task.task_id ?? task.id ?? at), taskId: String(task.task_id ?? task.id ?? ""), at, allDay,
+      title: (NUMBER.test(who) ? formatPhone(who) : who) || (number ? formatPhone(number) : "") || (kind === "order" ? "Order" : "Callback"),
+      note, lines, summary: summaryOf(lines), number, numberText: formatPhone(number), business: "",
+    };
   }
 
   /**
@@ -168,5 +214,5 @@
     return next ? next.id : null;
   }
 
-  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, parseDescription, dueOf, itemsFromTodoist, byDay, dotsFor, tally, nextUp };
+  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, parseDescription, localToEpoch, dueOf, formatPhone, formatNote, summaryOf, itemsFromTodoist, byDay, dotsFor, tally, nextUp };
 });

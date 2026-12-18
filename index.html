@@ -376,15 +376,27 @@
   #callbacks .cb-count { font-size: 12px; font-weight: 600; color: var(--accent); }
   #callbacks .cb-list { list-style: none; margin: 4px 0 0; padding: 0; }
   #callbacks .cb-none { padding: 18px 4px; color: var(--muted); font-size: 14px; }
-  #callbacks .cb-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 12px 14px 14px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+  #callbacks .cb-item { cursor: pointer; flex-wrap: wrap; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 12px 14px 14px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
   #callbacks .cb-item[data-kind="callback"] { border-left-color: var(--accent); }
   #callbacks .cb-item[data-kind="order"] { border-left-color: var(--verified); }
   #callbacks .cb-item[data-next="true"] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-  #callbacks .cb-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  #callbacks .cb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  #callbacks .cb-acts { flex: none; display: flex; gap: 6px; }
+  #callbacks .cb-acts button { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; }
+  #callbacks .cb-item .ask { flex: 1 1 100%; margin-top: 4px; }
+  #callbacks .cb-d-title { margin: 12px 0 6px; font-size: 20px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+  #callbacks a.cb-phone { display: inline-block; margin: 8px 0 2px; font-size: 17px; font-weight: 600; color: var(--accent); text-decoration: none; }
+  #callbacks dl.cb-lines { margin: 12px 0; display: grid; gap: 10px; }
+  #callbacks dl.cb-lines dt { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  #callbacks dl.cb-lines dd { margin: 2px 0 0; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+  #callbacks dl.cb-lines dd.cb-plain { margin: 0; font-weight: 600; }
+  #callbacks .cb-d-acts { margin-top: 14px; }
+  #callbacks .cb-form { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
   #callbacks .cb-time { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 15px; font-weight: 500; }
   #callbacks .cb-item[data-next="true"] .cb-time { color: var(--accent); }
   #callbacks .cb-name { font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
-  #callbacks .cb-sub { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+  /* MBC-021. A row shows three lines of the comment at most; the whole of it, in lines, is in the callback's own view. */
+  #callbacks .cb-sub { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   #callbacks .cb-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   #callbacks .cb-chip { flex: none; padding: 3px 10px; border: 1px solid var(--verified); border-radius: 6px; color: var(--verified); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
   /* MBC-016. Key storage: each key is a button with its name, and its description under it; the prompt is a dialog. */
@@ -4198,7 +4210,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.31";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.32";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
