@@ -233,6 +233,9 @@
   li.alert[data-level="warn"] { border-left-color: var(--warn); }
   li.alert[data-level="error"] { border-left-color: var(--bad); }
   li.alert[data-unseen="yes"] { border-left-color: var(--accent); }
+  /* MBC-020. Once a warning or an error has been opened its bar fades like its tag does, so it no longer looks as if it was never tapped. */
+  li.alert[data-unseen="no"][data-level="warn"] { border-left-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+  li.alert[data-unseen="no"][data-level="error"] { border-left-color: color-mix(in srgb, var(--bad) 40%, transparent); }
   li.alert .dot {
     flex: none;
     width: 8px;
@@ -4195,7 +4198,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.29";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.30";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

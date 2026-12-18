@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v24";  // bumped for the lighter grey line on a job card
+const CACHE = "mobile-controller-shell-v25";  // bumped for MBC-020: a read warning's bar fades
 const APP_SHELL = [
   "./",
   "./index.html",
