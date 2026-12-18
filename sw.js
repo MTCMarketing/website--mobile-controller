@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v21";  // bumped for MBC-016(b): the Key Manager apart from Data, with a key's details and a changeable password
+const CACHE = "mobile-controller-shell-v23";  // bumped for MBC-019: the Callbacks screen (callbacks.js, callbacks-ui.js)
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,8 @@ const APP_SHELL = [
   "./plugins.js",
   "./keystorage.js",
   "./keystorage-ui.js",
+  "./callbacks.js",
+  "./callbacks-ui.js",
   "./trusted-keys.json",
   "./vendor/dexie.min.js",
   "./vendor/pwa-core.js",

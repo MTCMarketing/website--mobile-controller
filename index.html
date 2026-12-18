@@ -345,6 +345,44 @@
   details.fold[open] > summary { margin-bottom: 12px; }
   details.fold[open] > summary .chev { transform: rotate(180deg); }
   /* the heading of the card inside says what the summary already says */
+  /* MBC-019. Callbacks. The type follows the day-plan list Nate pointed at (a time with a clock, a bold name, grey detail under it, a small chip), in the app's own
+     blue for a callback and green for an order, no pink. */
+  #callbacks .cb-bar { margin: 4px 0 8px; }
+  #callbacks .cb-bar-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+  #callbacks .cb-gap { flex: 1; }
+  #callbacks .cb-title { margin: 0 4px; font-size: 16px; font-weight: 700; color: var(--ink); }
+  #callbacks button.cb-step { min-height: 40px; width: 40px; padding: 0; display: grid; place-items: center; }
+  #callbacks button.cb-toggle { min-height: 40px; padding: 4px 12px; font-size: 13px; }
+  #callbacks .cb-week, #callbacks .cb-month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; }
+  #callbacks .cb-initial { text-align: center; color: var(--muted); font-size: 12px; font-weight: 600; padding: 2px 0 4px; }
+  #callbacks button.cb-day { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 0; padding: 4px 0 2px; border: 0; background: transparent; color: var(--ink); font-weight: 400; }
+  #callbacks .cb-wd { color: var(--muted); font-size: 12px; font-weight: 500; }
+  #callbacks .cb-num { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 10px; font-size: 16px; font-weight: 600; }
+  #callbacks button.cb-day[data-today="true"] .cb-num { border-color: var(--accent); color: var(--accent); }
+  #callbacks button.cb-day[aria-pressed="true"] .cb-num { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #callbacks button.cb-out { opacity: .4; }
+  #callbacks .cb-dots { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 3px; width: 30px; min-height: 13px; }
+  #callbacks .cb-dots small { font-size: 9px; line-height: 6px; color: var(--muted); }
+  #callbacks .cb-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; vertical-align: middle; }
+  #callbacks .cb-dot[data-kind="callback"] { background: var(--accent); }
+  #callbacks .cb-dot[data-kind="order"] { background: var(--verified); }
+  #callbacks .cb-legend { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+  #callbacks .cb-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+  #callbacks .cb-date { font-size: 13px; font-weight: 600; color: var(--ink); }
+  #callbacks .cb-count { font-size: 12px; font-weight: 600; color: var(--accent); }
+  #callbacks .cb-list { list-style: none; margin: 4px 0 0; padding: 0; }
+  #callbacks .cb-none { padding: 18px 4px; color: var(--muted); font-size: 14px; }
+  #callbacks .cb-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 12px 14px 14px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+  #callbacks .cb-item[data-kind="callback"] { border-left-color: var(--accent); }
+  #callbacks .cb-item[data-kind="order"] { border-left-color: var(--verified); }
+  #callbacks .cb-item[data-next="true"] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #callbacks .cb-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  #callbacks .cb-time { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 15px; font-weight: 500; }
+  #callbacks .cb-item[data-next="true"] .cb-time { color: var(--accent); }
+  #callbacks .cb-name { font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+  #callbacks .cb-sub { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+  #callbacks .cb-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  #callbacks .cb-chip { flex: none; padding: 3px 10px; border: 1px solid var(--verified); border-radius: 6px; color: var(--verified); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
   /* MBC-016. Key storage: each key is a button with its name, and its description under it; the prompt is a dialog. */
   .key-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
   .key-none { color: var(--muted); font-size: 13px; }
@@ -459,6 +497,7 @@
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
       <!-- GMG-012. Trackers and tasks are one screen, so they are one way in. -->
+      <button class="flat" type="button" data-go="callbacks">Callbacks</button>
       <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers &amp; tasks</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
@@ -584,6 +623,7 @@
     </div>
     <div class="toolbar">
       <button class="flat" id="pending" aria-pressed="false">Pending</button>
+      <button class="flat" id="flagged" aria-pressed="false">Flagged</button>
       <button class="flat" id="open-archive">Archived</button>
     </div>
     <!-- job settings (SPT-074): what a start and a verify sent from here carry -->
@@ -671,6 +711,11 @@
   </section>
 
   <!-- ── one of them, in full ───────────────────────────────────────── -->
+  <!-- MBC-019. Callbacks: a week bar, a month with dotted days, and the day's list (callbacks.js, callbacks-ui.js). -->
+  <section class="card hidden" id="callbacks">
+    <div id="callbacks-box"></div>
+  </section>
+
   <section class="card hidden" id="alert">
     <div class="card-head">
       <h2>Notification</h2>
@@ -690,6 +735,8 @@
 <script src="plugins.js"></script>
 <script src="keystorage.js"></script>
 <script src="keystorage-ui.js"></script>
+<script src="callbacks.js"></script>
+<script src="callbacks-ui.js"></script>
 <script>
 /* ============================================================
  *  Mobile Controller.
@@ -808,6 +855,7 @@ const opened = new Set();        // the jobs whose More is open, kept over the l
 const queriesOf = new Map();     // "machine|id" -> the job's queries, read when its More is opened
 let archivedJobs = null;
 let onlyPending = false;   // SPT-091: the jobs made and not started yet
+let onlyFlagged = false;   // MBC-018: the jobs flagged as quiet (a running job that has said nothing for QUIET_MS or more)
 let progress = [];         // SPT-090: where the ingesting of each job's data has got to
 let progressTimer = 0;
 // the state each job's square is in, as the planner stamped it (SPT-073): the (208) numbers are never left out of a job in Idaho (Nate, Nov 3)
@@ -829,7 +877,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -952,7 +1000,7 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard" };
 
 function go(next) {
   // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
@@ -966,6 +1014,7 @@ function go(next) {
   if (next === "jobs") void loadCampaigns().then(load);
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
+  else if (next === "callbacks") window.MBCCallbacks.open();
   else if (next === "trackers") {
     formOpen = null;
     showTrackerTab(trackerTab);
@@ -1337,6 +1386,12 @@ function roughly(ms) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? hours + " h" : Math.round(hours / 24) + " days";
 }
+/** How long a running job has said nothing, when that is long enough to flag it (the orange "no update for ..." and the Flagged button); otherwise 0. */
+function quietFor(job) {
+  if (job.status !== "running" || !job.updated) return 0;
+  const since = Date.now() - Date.parse(job.updated);
+  return since >= QUIET_MS ? since : 0;
+}
 /** What a job is doing now (SPT-102), as the planner's Jobs screen has it. */
 function workOf(job) {
   const said = job.verifyStatus.toLowerCase();
@@ -1371,10 +1426,8 @@ function drawActive() {
       const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + workOf(job));
       li.dataset.machine = machine;
       li.dataset.work = workOf(job);
-      if (job.status === "running" && job.updated) {
-        const since = Date.now() - Date.parse(job.updated);
-        if (since >= QUIET_MS) li.append(" ", element("span", "quiet", "no update for " + roughly(since)));
-      }
+      const quiet = quietFor(job);
+      if (quiet) li.append(" ", element("span", "quiet", "no update for " + roughly(quiet)));
       box.append(li);
     }
     if (busy.length === 0) {
@@ -1394,9 +1447,13 @@ function draw() {
   const pendingJobs = jobs.filter(canMove);
   $("pending").textContent = onlyPending ? "All jobs" : "Pending (" + pendingJobs.length + ")";
   $("pending").setAttribute("aria-pressed", onlyPending ? "true" : "false");
-  const shown = onlyPending ? pendingJobs : jobs;
+  // MBC-018. Flagged: the jobs that have gone quiet. One filter at a time, with Pending.
+  const flaggedJobs = jobs.filter((job) => quietFor(job) > 0);
+  $("flagged").textContent = onlyFlagged ? "All jobs" : "Flagged (" + flaggedJobs.length + ")";
+  $("flagged").setAttribute("aria-pressed", onlyFlagged ? "true" : "false");
+  const shown = onlyPending ? pendingJobs : onlyFlagged ? flaggedJobs : jobs;
   if (shown.length === 0) {
-    list.append(element("li", "job", onlyPending ? "No job is waiting to start." : "No job is in the project yet."));
+    list.append(element("li", "job", onlyPending ? "No job is waiting to start." : onlyFlagged ? "No job is flagged: every running job has reported within the last " + roughly(QUIET_MS) + "." : "No job is in the project yet."));
     return;
   }
 
@@ -1630,7 +1687,8 @@ function miniMeter(kind, label, value) {
 
 $("refresh").addEventListener("click", () => void load());
 $("open-archive").addEventListener("click", () => go("archive"));
-$("pending").addEventListener("click", () => { onlyPending = !onlyPending; draw(); });
+$("pending").addEventListener("click", () => { onlyPending = !onlyPending; if (onlyPending) onlyFlagged = false; draw(); });
+$("flagged").addEventListener("click", () => { onlyFlagged = !onlyFlagged; if (onlyFlagged) onlyPending = false; draw(); });
 $("archive-refresh").addEventListener("click", () => void loadArchived());
 
 /* The list is read again every ten seconds while it is on screen. */
@@ -4136,7 +4194,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.26";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.28";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
