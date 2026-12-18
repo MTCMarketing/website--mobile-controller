@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v27";  // bumped for MBC-021: a callback opens its own view; archive, delete and reschedule
+const CACHE = "mobile-controller-shell-v28";  // bumped for MBC-022: a pressed job button spins, and the job is pending at once
 const APP_SHELL = [
   "./",
   "./index.html",

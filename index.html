@@ -146,6 +146,13 @@
   button.flat { background: transparent; border-color: var(--line); color: inherit; }
   button.danger { background: var(--btn-bad); color: #fff; }
   button[disabled] { opacity: .55; cursor: default; }
+  /* MBC-022. The button just pressed shows it was heard: a spinner in front of its words, and it stays disabled until the answer is in. */
+  @keyframes pressed-spin { to { transform: rotate(360deg); } }
+  button.spinning, button.spinning[disabled] { opacity: .9; }
+  button.spinning::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pressed-spin .7s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { button.spinning::before { animation-duration: 2.4s; } }
+  #active li[data-pending="true"] { color: var(--accent); }
+  #active .pending-tag { font-size: 12px; font-weight: 600; color: var(--accent); }
   label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0; }
   label.check input { width: 22px; height: 22px; margin: 0; padding: 0; }
   label.check small { color: var(--muted); }
@@ -1372,6 +1379,12 @@ function meter(kind, label, value, subject, unit = "queries") {
  * ------------------------------------------------------------------------ */
 const pendingPass = new Map();   // job key -> "scrape" | "verify"
 const failedPass = new Map();    // job key -> { pass, why }
+/* MBC-022. The moment any button on a job is pressed, before anything is asked of the machine: every button is disabled, the one pressed shows a spinner, and the job is
+   listed at the top as pending (Running now) and says Processing on its card. All of it goes back if the request fails. */
+const pendingNow = new Map();     // job key -> what is being sent, from the press until the answer is in
+let pressedLabel = "";            // the button last pressed (its aria-label) and the job it was pressed for: it keeps its spinner while that job is pending
+let pressedKey = "";
+const isPending = (job) => pendingPass.has(keyOf(job)) || pendingNow.has(keyOf(job));
 const PASS_OF_ACTION = { "start-job": "scrape", "start-verify": "verify" };
 const SETTLE_MS = 4000;          // when to first read what the machine says
 const CONFIRM_MS = 20000;        // and how long to wait for it to say the pass is going before calling it failed
@@ -1390,8 +1403,21 @@ function button(label, className, onClick, aria) {
   b.type = "button";
   b.setAttribute("aria-label", aria || label);
   b.disabled = busy !== null;
-  b.addEventListener("click", onClick);
+  b.addEventListener("click", (event) => { pressedLabel = aria || label; onClick(event); });
   return b;
+}
+
+/** The pressed button of the job that is pending shows a spinner and stays disabled, however often the list is drawn again. */
+function paintPressed() {
+  const live = pressedKey && pressedLabel && (busy === pressedKey || pendingPass.has(pressedKey) || pendingNow.has(pressedKey));
+  if (!live) { pressedKey = ""; pressedLabel = ""; return; }
+  const [machine, id] = pressedKey.split("|");
+  const card = [...document.querySelectorAll("#list li.job")].find((li) => li.dataset.machine === machine && li.dataset.jobId === id);
+  const pressed = card && [...card.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === pressedLabel);
+  if (!pressed) return;
+  pressed.classList.add("spinning");
+  pressed.disabled = true;
+  pressed.setAttribute("aria-busy", "true");
 }
 
 /** How long a running job may say nothing before it is flagged, and how long that was, as the planner has them. */
@@ -1437,11 +1463,16 @@ function drawActive() {
   box.replaceChildren();
   $("active-box").classList.toggle("hidden", jobs.length === 0);
   for (const machine of [...new Set(jobs.map((job) => job.machine))].sort()) {
-    const busy = jobs.filter((job) => job.machine === machine && workOf(job));
+    // MBC-022. A job whose button was just pressed is listed here at once, first, as pending: before anything has been asked of the machine.
+    const busy = jobs.filter((job) => job.machine === machine && (workOf(job) || isPending(job))).sort((a, b) => Number(isPending(b)) - Number(isPending(a)));
     for (const job of busy) {
-      const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + workOf(job));
+      const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + (workOf(job) || "pending"));
       li.dataset.machine = machine;
-      li.dataset.work = workOf(job);
+      li.dataset.work = workOf(job) || "pending";
+      if (isPending(job)) {
+        li.dataset.pending = "true";
+        if (workOf(job)) li.append(" ", element("span", "pending-tag", "pending"));
+      }
       const quiet = quietFor(job);
       if (quiet) li.append(" ", element("span", "quiet", "no update for " + roughly(quiet)));
       box.append(li);
@@ -1456,6 +1487,11 @@ function drawActive() {
 }
 
 function draw() {
+  drawJobs();
+  paintPressed();
+}
+
+function drawJobs() {
   drawActive();
   const list = $("list");
   list.replaceChildren();
@@ -1664,7 +1700,7 @@ function jobHead(job, row) {
   const chev = element("span", "chev");
   chev.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   /* ETK-MBC-004. Machine first, at the far left, then the job's number; what the job is doing is the badge at the top right. */
-  const pass = pendingPass.get(key) ? "pending" : failedPass.has(key) ? "failed" : "";
+  const pass = pendingPass.get(key) || pendingNow.has(key) ? "pending" : failedPass.has(key) ? "failed" : "";
   const [doing, tone] = pass === "pending" ? ["Processing", "pending"] : pass === "failed" ? ["Failed", "failed"] : doingOf(job);
   const badge = element("span", "doing", doing);
   badge.dataset.tone = tone;
@@ -1804,6 +1840,8 @@ async function send(job, action, split) {
   const pass = PASS_OF_ACTION[action];
   failedPass.delete(mine);
   busy = mine;
+  pendingNow.set(mine, said);      // MBC-022: pending at once, whichever button it was
+  pressedKey = mine;
   // MBC-006. At once, before anything has been asked of the machine.
   if (pass) {
     pendingPass.set(mine, pass);
@@ -1850,6 +1888,7 @@ async function send(job, action, split) {
     }
   } finally {
     busy = null;
+    pendingNow.delete(mine);
     draw();
   }
 }
@@ -1914,7 +1953,10 @@ async function confirmPass(key, pass, since) {
 /** One change to a job: said while it goes, then the list is read again. */
 async function act(job, going, work) {
   if (busy !== null) return;
-  busy = keyOf(job);
+  const mine = keyOf(job);
+  busy = mine;
+  pendingNow.set(mine, going);     // MBC-022: pending at once, with a spinner on the button pressed
+  pressedKey = mine;
   draw();
   say("act-said", going);
   try {
@@ -1925,6 +1967,7 @@ async function act(job, going, work) {
     say("act-said", error.message, "bad");
   } finally {
     busy = null;
+    pendingNow.delete(mine);
     draw();
   }
 }
@@ -4210,7 +4253,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.32";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.33";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
