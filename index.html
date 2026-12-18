@@ -18,6 +18,7 @@
   :root {
     color-scheme: light dark;
     --line: #e4e8ee;
+    --rail: #c9d0d9;          /* the line down the left of a job that is not open or finished: light grey (it was the dark text grey) */
     --muted: #586374;
     --bg: #f6f8fb;
     --card: #ffffff;
@@ -37,7 +38,7 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --done-bg: #12281d;
-      --line: #2a3542; --muted: #93a1b1; --bg: #0f151c; --card: #161e27; --ink: #e8eef5;
+      --line: #2a3542; --rail: #93a1b1; --muted: #93a1b1; --bg: #0f151c; --card: #161e27; --ink: #e8eef5;
       --accent: #5b8def; --verified: #3fbf86; --warn: #f0a04b; --bad: #ef7a63; --ok: #4cc58a;
       --btn: #2955c9; --btn-bad: #b43f2a;
       --red-bg: #3b1c1c; --red-ink: #ff9b9b; --red-line: #c84a4a;
@@ -174,7 +175,7 @@
     background: var(--card);
   }
   li.job[data-state="open"] { border-left-color: var(--ok); }
-  li.job[data-state="closed"] { border-left-color: var(--muted); }
+  li.job[data-state="closed"] { border-left-color: var(--rail); }
   li.job[data-finished="true"] { background: var(--done-bg); border-left-color: var(--ok); }
   .done-mark { color: var(--ok); font-weight: 700; }
 
@@ -4194,7 +4195,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.28";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.29";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v23";  // bumped for MBC-019: the Callbacks screen (callbacks.js, callbacks-ui.js)
+const CACHE = "mobile-controller-shell-v24";  // bumped for the lighter grey line on a job card
 const APP_SHELL = [
   "./",
   "./index.html",
