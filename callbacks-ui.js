@@ -5,11 +5,12 @@
  *  a blue dot for each callback, a green dot for each order (an order is what closes a callback) -- and, under it, the day's list: the time, who, and
  *  what was said, with the next callback still to come lit. The days, weeks and dots are worked out in callbacks.js; this file reads the rows and draws.
  *
- *  Where the rows come from: the `callback` and `orders` tables of the project the app is signed in to, with the columns the dialer keeps them in. The
- *  dialer keeps its own copy on its own computer, which a phone cannot reach, so until those two tables are in the project (supabase/callbacks.sql makes
- *  them, and the dialer has to copy its rows into them) the screen says so plainly instead of showing an empty week.
+ *  Where they come from: Todoist. The dialer makes a Todoist task for each callback (label "dialer") and closes it when the callback is closed, so open tasks are the
+ *  callbacks (blue) and closed ones are the green dots. The phone reads them with the Todoist API key in the Key Manager, stored under the name TODOIST_API_KEY: the
+ *  screen asks for that key's password when it needs the key, keeps the key in memory for five minutes at most (and not once the app goes to the background), and
+ *  never stores it. Nothing is written to Todoist from here.
  *
- *  Text from a row is only ever set as text, never as markup. Dates and times are read in the timezone Settings is set to.
+ *  Text from a task is only ever set as text, never as markup. Dates and times are read in the timezone Settings is set to.
  * ======================================================================== */
 (function () {
   "use strict";
@@ -43,29 +44,78 @@
   let monthOpen = false;
   let shown = null;         // { year, month } while the month is open
 
-  /* ── reading ──────────────────────────────────────────────────────── */
-  // One at a time: the first may renew an expired sign-in, and two at once would each try to.
-  async function read(table, columns) {
-    return window.rest("GET", "/" + table + "?select=" + columns + "&order=created_at.desc&limit=2000");
+  /* ── reading Todoist ──────────────────────────────────────────────── */
+  const TODOIST = "https://api.todoist.com/api/v1";
+  const KEY_NAME = "TODOIST_API_KEY";
+  const KEY_HOLD_MS = 5 * 60 * 1000;      // how long the key is kept in memory after its password was given
+  const CLOSED_DAYS = 89;                 // Todoist gives closed tasks for at most three months at a time
+  let token = null;
+  let tokenTimer = 0;
+  const dropToken = () => { token = null; window.clearTimeout(tokenTimer); };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") dropToken(); });
+
+  /** The Todoist key, asking for the password of its place in the Key Manager when it is not already held. null when the person cancels. */
+  async function keyOf() {
+    if (token) return token;
+    if (!window.MBCKeys) throw new Error("The Key Manager is not available, so the Todoist key cannot be read.");
+    const key = await window.MBCKeys.get(KEY_NAME, "to read your callbacks from Todoist");
+    if (!key) return null;
+    token = key.trim();
+    window.clearTimeout(tokenTimer);
+    tokenTimer = window.setTimeout(dropToken, KEY_HOLD_MS);
+    return token;
   }
+
+  async function todoist(path, key) {
+    let response;
+    try { response = await fetch(TODOIST + path, { headers: { Authorization: "Bearer " + key } }); }
+    catch { throw Object.assign(new Error("Todoist could not be reached. Check the connection and press Refresh."), { network: true }); }
+    if (response.status === 401 || response.status === 403) throw Object.assign(new Error("Todoist did not accept the key. Check " + KEY_NAME + " in Settings, Key Manager."), { rejected: true });
+    if (!response.ok) throw new Error("Todoist answered " + response.status + ".");
+    return response.json();
+  }
+
+  /** Every page of a list, following Todoist's cursor (a page holds up to 200). The tasks are in `field`, or `results` (the two ways its answers come). */
+  async function pages(path, key, field, most) {
+    const out = [];
+    let cursor = "";
+    for (let page = 0; page < most; page += 1) {
+      const answer = await todoist(path + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), key);
+      const list = answer && Array.isArray(answer[field]) ? answer[field] : answer && Array.isArray(answer.results) ? answer.results : Array.isArray(answer) ? answer : [];
+      out.push(...list);
+      cursor = answer && typeof answer.next_cursor === "string" ? answer.next_cursor : "";
+      if (!cursor) break;
+    }
+    return out;
+  }
+
+  const stampOf = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
   async function load() {
     problem = note = "";
     status = "Reading…";
     draw();
-    let callbacks = [], orders = [];
+    let open = [], closed = [];
     try {
-      callbacks = await read("callback", "id,callback_id,number,note,scheduled_at,created_at,contact_name,business_name");
+      const key = await keyOf();
+      if (!key) {
+        problem = "Callbacks are read from Todoist with the key " + KEY_NAME + ". Press Refresh and enter its password.";
+      } else {
+        status = "Reading Todoist…";
+        draw();
+        open = await pages("/tasks?label=dialer&limit=200", key, "results", 20);
+        const now = Date.now();
+        try { closed = await pages("/tasks/completed/by_completion_date?since=" + encodeURIComponent(stampOf(now - CLOSED_DAYS * 86400000)) + "&until=" + encodeURIComponent(stampOf(now)) + "&limit=200", key, "items", 10); }
+        catch (error) {
+          if (error && error.rejected) throw error;
+          note = "Closed callbacks could not be read from Todoist (" + (error && error.message ? error.message : error) + "), so there are no green dots.";
+        }
+      }
     } catch (error) {
-      problem = error && error.missing
-        ? "Callbacks are not in this project yet. They are on the dialer's own computer, which a phone cannot reach, so the dialer has to copy its callback and orders tables into this project (supabase/callbacks.sql makes them)."
-        : "Callbacks could not be read: " + (error && error.message ? error.message : error);
+      if (error && error.rejected) dropToken();
+      problem = error && error.message ? error.message : "Callbacks could not be read.";
     }
-    if (!problem) {
-      try { orders = await read("orders", "id,number,note,created_at,business_name"); }
-      catch (error) { note = error && error.missing ? "Orders are not in this project yet, so there are no green dots." : "Orders could not be read: " + (error && error.message ? error.message : error); }
-    }
-    items = M.itemsFrom(callbacks, orders);
+    items = M.itemsFromTodoist(open, closed, zone());
     days = M.byDay(items, zone());
     status = "";
     draw();
@@ -124,7 +174,7 @@
     const legend = el("p", "cb-legend");
     const blue = el("i", "cb-dot"); blue.dataset.kind = "callback";
     const green = el("i", "cb-dot"); green.dataset.kind = "order";
-    legend.append(blue, " Callback  ", green, " Order (closes a callback)");
+    legend.append(blue, " Callback  ", green, " Order (a closed callback)");
     wrap.append(legend);
     return wrap;
   }
@@ -154,7 +204,7 @@
       const main = el("div", "cb-main");
       const time = el("div", "cb-time");
       time.innerHTML = CLOCK;
-      time.append(timeText(row.at));
+      time.append(row.allDay ? "All day" : timeText(row.at));
       main.append(time, el("b", "cb-name", row.title));
       if (row.note) main.append(el("span", "cb-sub", row.note));
       const meta = [row.number && row.number !== row.title ? row.number : "", row.business].filter(Boolean).join(" · ");

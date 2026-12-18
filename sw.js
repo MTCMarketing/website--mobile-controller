@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v25";  // bumped for MBC-020: a read warning's bar fades
+const CACHE = "mobile-controller-shell-v26";  // bumped for MBC-019: Callbacks read from Todoist
 const APP_SHELL = [
   "./",
   "./index.html",

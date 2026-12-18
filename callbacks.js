@@ -1,11 +1,12 @@
 /* ===========================================================================
  *  Callbacks: the days, the weeks, the dots and the list, as plain data.   (MBC-019)
  *
- *  No screens and no network here: callbacks-ui.js draws what this works out, and reads the rows. A callback and an order are rows as the dialer keeps them
- *  (dialer-v7: `callback` has number, note, scheduled_at, created_at, contact_name, business_name; `orders` has number, note, created_at, business_name).
+ *  No screens and no network here: callbacks-ui.js draws what this works out, and reads Todoist. The dialer makes one Todoist task for each callback (todoist-sync.ts in
+ *  dialer-v7): label "dialer", content "Callback: <who>", a description of "<note>", "<number>" and "[dialer:<callbackId>]" (blank-line separated), and a due time; it
+ *  closes the task when the callback is closed.
  *
- *    callback  -> blue dot, on the day it is scheduled for (scheduled_at, else created_at)
- *    order     -> green dot, on the day it was taken (an order is what closes a callback). Which callback an order closed is not guessed: each is its own item.
+ *    an open task    -> a callback: a blue dot, on the day it is due (its due time, else the day it was added)
+ *    a closed task   -> a callback that was closed, which is what an order does: a green dot, on the day it was closed. Which order closed it is not guessed.
  *
  *  Days are "YYYY-MM-DD" keys read in a given timezone, so a late-evening callback lands on the day the person means, whatever clock the phone has.
  *  Weeks start on Sunday, as the dialer's calendar does.
@@ -62,22 +63,76 @@
   }
 
   const text = (value) => (typeof value === "string" ? value.trim() : "");
-  const when = (...values) => { for (const value of values) { const at = typeof value === "string" ? Date.parse(value) : NaN; if (Number.isFinite(at)) return at; } return NaN; };
+  const NUMBER = /^[+()\d][\d\s().+-]{5,}$/;
+  const MARKER = /^\[dialer:[^\]]*\]$/;
 
-  /** Callback and order rows as one list of items, each { kind, id, at, title, note, number, business }. A row with no usable time is left out. */
-  function itemsFrom(callbacks, orders) {
-    const items = [];
-    for (const row of Array.isArray(callbacks) ? callbacks : []) {
-      const at = when(row && row.scheduled_at, row && row.created_at);
-      if (!Number.isFinite(at)) continue;
-      const number = text(row.number), business = text(row.business_name), contact = text(row.contact_name);
-      items.push({ kind: "callback", id: "callback:" + (row.id ?? row.callback_id ?? at), at, title: contact || business || number || "Callback", note: text(row.note), number, business: contact ? business : "" });
+  /** What the dialer wrote in a task's description: the note, the phone number and the callback's id. Anything it did not write is kept as the note. */
+  function parseDescription(description) {
+    const parts = text(description).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+    let number = "";
+    const notes = [];
+    for (const part of parts) {
+      if (MARKER.test(part)) continue;
+      if (!number && NUMBER.test(part)) number = part;
+      else notes.push(part);
     }
-    for (const row of Array.isArray(orders) ? orders : []) {
-      const at = when(row && row.created_at);
-      if (!Number.isFinite(at)) continue;
-      const number = text(row.number), business = text(row.business_name);
-      items.push({ kind: "order", id: "order:" + (row.id ?? at), at, title: business || number || "Order", note: text(row.note), number, business: "" });
+    return { note: notes.join(" ").trim(), number };
+  }
+
+  /** The offset of a timezone from UTC at a moment, in milliseconds. */
+  function offsetAt(ms, zone) {
+    const p = new Intl.DateTimeFormat("en-CA", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms));
+    const get = (type) => Number(p.find((x) => x.type === type).value);
+    return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second")) - Math.floor(ms / 1000) * 1000;
+  }
+
+  /** A wall-clock reading ("2026-12-18T09:30:00") in a timezone, as a moment. */
+  function localToEpoch(local, zone) {
+    const [date, time = "00:00:00"] = local.split("T");
+    const [y, m, d] = date.split("-").map(Number);
+    const [hh, mm, ss = 0] = time.split(":").map(Number);
+    const wall = Date.UTC(y, m - 1, d, hh, mm, ss);
+    const first = wall - offsetAt(wall, zone);
+    return wall - offsetAt(first, zone);
+  }
+
+  /** When a Todoist task is due, from its `due`: { at, allDay }. A date with no time is all day. A time with no zone is read in the task's own timezone, else in `zone`. at is NaN when there is no due. */
+  function dueOf(due, zone) {
+    const date = due && typeof due.date === "string" ? due.date.trim() : "";
+    if (!date) return { at: NaN, allDay: false };
+    if (!date.includes("T")) return { at: localToEpoch(date + "T00:00:00", zone), allDay: true };
+    if (/(Z|[+-]\d{2}:?\d{2})$/.test(date)) return { at: Date.parse(date), allDay: false };
+    return { at: localToEpoch(date, typeof due.timezone === "string" && due.timezone ? due.timezone : zone), allDay: false };
+  }
+
+  const stamp = (value) => { const at = typeof value === "string" ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : NaN; };
+  const isDialer = (task) => (Array.isArray(task.labels) && task.labels.includes("dialer")) || /\[dialer:[^\]]*\]/.test(text(task.description));
+
+  function itemOf(task, kind, at, allDay) {
+    const { note, number } = parseDescription(task.description);
+    const who = text(task.content).replace(/^callback:\s*/i, "");
+    return { kind, id: kind + ":" + (task.task_id ?? task.id ?? at), at, allDay, title: who || number || (kind === "order" ? "Order" : "Callback"), note, number, business: "" };
+  }
+
+  /**
+   * Todoist's open tasks (callbacks) and closed tasks (callbacks that were closed: orders) as one list of items, each { kind, id, at, allDay, title, note, number, business }.
+   * Open tasks are the ones asked for by label, so all are taken; closed ones come from everything closed lately, so only the dialer's are (its label, or its marker).
+   * A task with no usable time is left out.
+   */
+  function itemsFromTodoist(open, closed, zone) {
+    const items = [];
+    for (const task of Array.isArray(open) ? open : []) {
+      if (!task) continue;
+      const due = dueOf(task.due, zone);
+      const at = Number.isFinite(due.at) ? due.at : stamp(task.added_at || task.created_at);
+      if (Number.isFinite(at)) items.push(itemOf(task, "callback", at, Number.isFinite(due.at) && due.allDay));
+    }
+    for (const task of Array.isArray(closed) ? closed : []) {
+      if (!task || !isDialer(task)) continue;
+      const at = stamp(task.completed_at);
+      const due = dueOf(task.due, zone);
+      const when = Number.isFinite(at) ? at : due.at;
+      if (Number.isFinite(when)) items.push(itemOf(task, "order", when, false));
     }
     return items;
   }
@@ -90,7 +145,7 @@
       if (!days.has(key)) days.set(key, []);
       days.get(key).push(item);
     }
-    for (const list of days.values()) list.sort((a, b) => a.at - b.at || (a.kind < b.kind ? -1 : 1));
+    for (const list of days.values()) list.sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.at - b.at || (a.kind < b.kind ? -1 : 1));
     return days;
   }
 
@@ -113,5 +168,5 @@
     return next ? next.id : null;
   }
 
-  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, itemsFrom, byDay, dotsFor, tally, nextUp };
+  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, parseDescription, dueOf, itemsFromTodoist, byDay, dotsFor, tally, nextUp };
 });
