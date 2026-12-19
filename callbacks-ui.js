@@ -32,6 +32,13 @@
     return node;
   }
   const button = (label, className) => { const b = el("button", className || "flat", label); b.type = "button"; return b; };
+  /** While a change is on its way, the buttons for it are disabled, and the one that was pressed shows a spinner. */
+  function busy(b, id, action) {
+    if (!working) return b;
+    b.disabled = true;
+    if (working.id === id && working.action === action) { b.classList.add("spinning"); b.setAttribute("aria-busy", "true"); }
+    return b;
+  }
   const zone = () => (typeof window.mbcTimeZone === "function" ? window.mbcTimeZone() : Intl.DateTimeFormat().resolvedOptions().timeZone);
   const todayKey = () => M.dayKey(Date.now(), zone());
   const noonOf = (key) => new Date(key + "T12:00:00Z");
@@ -57,6 +64,7 @@
   let openId = null;        // the callback whose own view is open
   let confirmId = null;     // the callback whose delete is being asked about
   let rescheduling = false; // the reschedule form is open in the callback's own view
+  let working = null;       // { id, action } from the press of Archive, Delete or Reschedule until Todoist has answered (MBC-022)
 
   /* ── Todoist ──────────────────────────────────────────────────────── */
   const TODOIST = "https://api.todoist.com/api/v1";
@@ -65,6 +73,7 @@
   const CLOSED_DAYS = 89;                 // Todoist gives closed tasks for at most three months at a time
   let token = null;
   let tokenTimer = 0;
+  let accountZone = "";     // the Todoist account's timezone: a time typed in Todoist's own app has no zone and means this one
   const dropToken = () => { token = null; window.clearTimeout(tokenTimer); };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") dropToken(); });
 
@@ -123,6 +132,8 @@
       } else {
         status = "Reading Todoist…";
         draw();
+        try { const me = await todoist("/user", key); accountZone = me && me.tz_info && typeof me.tz_info.timezone === "string" ? me.tz_info.timezone : ""; }
+        catch (error) { if (error && error.rejected) throw error; accountZone = ""; }
         open = await pages("/tasks?label=dialer&limit=200", key, "results", 20);
         const now = Date.now();
         try { closed = await pages("/tasks/completed/by_completion_date?since=" + encodeURIComponent(stampOf(now - CLOSED_DAYS * 86400000)) + "&until=" + encodeURIComponent(stampOf(now)) + "&limit=200", key, "items", 10); }
@@ -135,7 +146,7 @@
       if (error && error.rejected) dropToken();
       problem = message(error, "Callbacks could not be read.");
     }
-    items = M.itemsFromTodoist(open, closed, zone());
+    items = M.itemsFromTodoist(open, closed, zone(), accountZone);
     rebuild();
     status = "";
     draw();
@@ -143,19 +154,22 @@
 
   /* ── what can be done to a callback ───────────────────────────────── */
   /** Runs one change in Todoist: asks for the key if it is not held, then `work(key)`; says what went wrong, or `done`. */
-  async function change(doing, done, work) {
+  async function change(doing, done, work, id, action) {
     note = "";
     status = doing;
+    working = { id, action };      // at once, before the password is asked for or anything is sent
     draw();
     try {
       const key = await keyOf("to change a callback in Todoist");
-      if (!key) { status = ""; note = "Nothing was changed: the password was not given."; draw(); return false; }
+      if (!key) { working = null; status = ""; note = "Nothing was changed: the password was not given."; draw(); return false; }
       await work(key);
+      working = null;
       status = done;
       draw();
       return true;
     } catch (error) {
       if (error && error.rejected) dropToken();
+      working = null;
       status = "";
       note = "Nothing was changed. " + message(error, "It did not work.");
       draw();
@@ -167,20 +181,20 @@
     await todoist("/tasks/" + encodeURIComponent(item.taskId) + "/close", key, { method: "POST" });
     item.kind = "order"; item.id = "order:" + item.taskId; item.at = Date.now(); item.allDay = false;
     openId = null; confirmId = null; rebuild();
-  });
+  }, item.id, "archive");
 
   const deleteCallback = (item) => change("Deleting…", "Deleted from Todoist.", async (key) => {
     await todoist("/tasks/" + encodeURIComponent(item.taskId), key, { method: "DELETE" });
     items = items.filter((one) => one !== item);
     openId = null; confirmId = null; rebuild();
-  });
+  }, item.id, "delete");
 
   const rescheduleCallback = (item, at) => change("Rescheduling…", "Rescheduled.", async (key) => {
     await todoist("/tasks/" + encodeURIComponent(item.taskId), key, { method: "POST", body: { due_datetime: new Date(at).toISOString() } });
     item.at = at; item.allDay = false;
     selected = M.dayKey(at, zone());
     openId = null; rescheduling = false; rebuild();      // back to the list, on the day it was moved to
-  });
+  }, item.id, "reschedule");
 
   /* ── the bar: the week, or the month ──────────────────────────────── */
   function dotsOf(key) {
@@ -268,9 +282,9 @@
     ask.setAttribute("role", "alertdialog");
     ask.append(el("p", "", "Delete this callback from Todoist? It cannot be undone."));
     const choices = el("div", "row");
-    const yes = button("Yes, delete", "danger");
-    const keep = button("Keep it");
-    yes.addEventListener("click", () => { confirmId = null; void deleteCallback(item); });
+    const yes = busy(button("Yes, delete", "danger"), item.id, "delete");
+    const keep = busy(button("Keep it"), item.id, "keep");
+    yes.addEventListener("click", () => { void deleteCallback(item); });      // the question stays, its Yes spinning, until Todoist has answered
     keep.addEventListener("click", () => { confirmId = null; draw(); });
     choices.append(yes, keep);
     ask.append(choices);
@@ -302,7 +316,7 @@
         li.append(el("span", "cb-chip", "Order"));
       } else {
         const acts = el("div", "cb-acts");
-        acts.append(iconButton(ARCHIVE, "Archive", () => { void archiveCallback(row); }), iconButton(TRASH, "Delete", () => { confirmId = row.id; draw(); }));
+        acts.append(busy(iconButton(ARCHIVE, "Archive", () => { void archiveCallback(row); }), row.id, "archive"), busy(iconButton(TRASH, "Delete", () => { confirmId = row.id; draw(); }), row.id, "ask"));
         acts.addEventListener("click", (event) => event.stopPropagation());
         li.append(acts);
       }
@@ -325,8 +339,8 @@
     time.value = item.allDay ? "09:00" : new Date(item.at).toLocaleTimeString("en-GB", { timeZone: zone(), hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
     date.setAttribute("aria-label", "New date");
     time.setAttribute("aria-label", "New time");
-    const save = button("Save new time", "");
-    const cancel = button("Cancel");
+    const save = busy(button("Save new time", ""), item.id, "reschedule");
+    const cancel = busy(button("Cancel"), item.id, "cancel");
     const said = el("p", "said"); said.setAttribute("role", "status");
     save.addEventListener("click", () => {
       const at = date.value && time.value ? M.localToEpoch(date.value + "T" + time.value + ":00", zone()) : NaN;
@@ -369,12 +383,12 @@
       view.append(el("p", "said", "A closed callback is shown as it was; it can only be changed in Todoist."));
     } else {
       const acts = el("div", "row cb-d-acts");
-      const reschedule = button("Reschedule");
+      const reschedule = busy(button("Reschedule"), item.id, "ask");
       reschedule.setAttribute("aria-expanded", rescheduling ? "true" : "false");
       reschedule.addEventListener("click", () => { rescheduling = !rescheduling; draw(); });
-      const archive = button("Archive");
+      const archive = busy(button("Archive"), item.id, "archive");
       archive.addEventListener("click", () => { void archiveCallback(item); });
-      const remove = button("Delete…", "flat danger");
+      const remove = busy(button("Delete…", "flat danger"), item.id, "ask");
       remove.addEventListener("click", () => { confirmId = item.id; draw(); });
       acts.append(reschedule, archive, remove);
       view.append(acts);
@@ -389,7 +403,7 @@
     if (!selected) selected = todayKey();
     const head = el("div", "card-head");
     head.append(el("h2", "", "Callbacks"));
-    const refresh = button("Refresh");
+    const refresh = busy(button("Refresh"), "", "refresh");
     refresh.addEventListener("click", () => { void load(); });
     head.append(refresh);
     const said = el("p", "said", problem || note || status);

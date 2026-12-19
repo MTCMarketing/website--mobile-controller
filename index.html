@@ -151,6 +151,10 @@
   button.spinning, button.spinning[disabled] { opacity: .9; }
   button.spinning::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pressed-spin .7s linear infinite; }
   @media (prefers-reduced-motion: reduce) { button.spinning::before { animation-duration: 2.4s; } }
+  .work-spin { align-self: center; width: 20px; height: 20px; border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: pressed-spin .7s linear infinite; }
+  /* an icon button that was pressed shows only the spinner */
+  li.alert .alert-acts button.spinning svg { display: none; }
+  li.alert .alert-acts button.spinning::before { margin: 0; }
   #active li[data-pending="true"] { color: var(--accent); }
   #active .pending-tag { font-size: 12px; font-weight: 600; color: var(--accent); }
   label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0; }
@@ -718,6 +722,7 @@
     <!-- MBC-003 (4.2, 4.4), MBC-013. What to do to all of them (mark read, archive, delete), and a look at what was put away. -->
     <div class="toolbar">
       <select class="bulk" id="alerts-bulk" aria-label="Do this to all the notifications shown"></select>
+      <span class="work-spin hidden" id="alerts-working" role="status" aria-label="Working"></span>
       <button class="flat" id="alerts-archived" type="button" aria-pressed="false">Archived</button>
     </div>
     <div id="bulk-ask"></div>
@@ -2442,6 +2447,17 @@ function iconButton(path, label, onClick) {
   return b;
 }
 
+/**
+ * MBC-022(b). The instant a Notifications button is pressed, before anything is sent: every button and the dropdown are disabled, the one pressed shows a spinner
+ * (an action chosen from the dropdown has no button, so a spinner shows beside it), and nothing else can be pressed meanwhile. Whatever is drawn next puts them
+ * right again: the result on success, and on a failure the same screen with its buttons back.
+ */
+function lockAlerts(pressed) {
+  for (const control of document.querySelectorAll("#alerts button, #alerts select, #alert-one button")) control.disabled = true;
+  if (pressed) { pressed.classList.add("spinning"); pressed.setAttribute("aria-busy", "true"); }
+  else $("alerts-working").classList.remove("hidden");
+}
+
 const needsSql = (error) => /does not have this yet/.test(error.message)
   ? "Run supabase/notifications-manage.sql in the project first, then try again."
   : error.message;
@@ -2454,7 +2470,7 @@ function askDelete(row) {
   ask.append(element("p", "", "Delete this notification? It cannot be undone."));
   const choices = element("div", "row");
   choices.append(
-    button("Yes, delete", "danger", () => { confirming = null; void deleteAlert(row); }),
+    button("Yes, delete", "danger", (event) => { void deleteAlert(row, event.currentTarget); }),
     button("Keep it", "flat", () => { confirming = null; redrawAlerts(); }),
   );
   ask.append(choices);
@@ -2471,8 +2487,9 @@ function leave(said) {
   changed(said, "ok");
 }
 
-async function archiveAlert(row, on) {
+async function archiveAlert(row, on, pressed) {
   const here = where === "alert" ? "alert-said" : "alerts-said";
+  lockAlerts(pressed);
   say(here, on ? "Archiving…" : "Putting it back…");
   try {
     const at = await rest("POST", "/rpc/archive_notification", { p_id: row.id, p_on: on });
@@ -2480,12 +2497,14 @@ async function archiveAlert(row, on) {
     if (where === "alert") leave(on ? "Archived." : "Put back in the notifications.");
     else changed(on ? "Archived." : "Put back in the notifications.", "ok");
   } catch (error) {
+    redrawAlerts();                 // the buttons come back
     say(here, needsSql(error), "bad");
   }
 }
 
-async function deleteAlert(row) {
+async function deleteAlert(row, pressed) {
   const here = where === "alert" ? "alert-said" : "alerts-said";
+  lockAlerts(pressed);             // the question stays, its Yes spinning, until the answer is in
   say(here, "Deleting…");
   try {
     await rest("POST", "/rpc/delete_notification", { p_id: row.id });
@@ -2493,6 +2512,8 @@ async function deleteAlert(row) {
     if (where === "alert") leave("Deleted.");
     else changed("Deleted.", "ok");
   } catch (error) {
+    confirming = null;
+    redrawAlerts();                 // the buttons come back
     say(here, needsSql(error), "bad");
   }
 }
@@ -2500,7 +2521,7 @@ async function deleteAlert(row) {
 async function readAll() {
   const waiting = alerts.filter((one) => !one.seen_at && !one.archived_at);
   if (waiting.length === 0) return;
-  $("alerts-bulk").disabled = true;
+  lockAlerts(null);
   say("alerts-said", "Marking " + waiting.length + " read…");
   const mark = async (row) => {
     const at = await rest("POST", "/rpc/see", { p_id: row.id });
@@ -2571,7 +2592,7 @@ function drawBulk() {
   ask.append(element("p", "", "Delete " + (rows.length === 1 ? "this 1 notification" : "all " + rows.length + " notifications shown") + "? It cannot be undone."));
   const choices2 = element("div", "row");
   choices2.append(
-    button("Yes, delete " + (rows.length === 1 ? "it" : "all " + rows.length), "danger", () => { confirmingAll = false; void deleteAll(); }),
+    button("Yes, delete " + (rows.length === 1 ? "it" : "all " + rows.length), "danger", (event) => { confirmingAll = false; void deleteAll(event.currentTarget); }),
     button("Keep them", "flat", () => { confirmingAll = false; drawAlerts(); }),
   );
   ask.append(choices2);
@@ -2599,7 +2620,7 @@ function bulkSaid(done, total, failed, past) {
 async function archiveAll() {
   const rows = visibleAlerts();
   if (rows.length === 0) return;
-  $("alerts-bulk").disabled = true;
+  lockAlerts(null);
   say("alerts-said", "Archiving " + rows.length + "…");
   const { done, failed } = await eachAlert(rows, async (row) => {
     const at = await rest("POST", "/rpc/archive_notification", { p_id: row.id, p_on: true });
@@ -2608,10 +2629,10 @@ async function archiveAll() {
   bulkSaid(done.length, rows.length, failed, "archived");
 }
 
-async function deleteAll() {
+async function deleteAll(pressed) {
   const rows = visibleAlerts();
   if (rows.length === 0) return;
-  $("alerts-bulk").disabled = true;
+  lockAlerts(pressed);             // the question stays, its Yes spinning, until the answer is in
   say("alerts-said", "Deleting " + rows.length + "…");
   const { done, failed } = await eachAlert(rows, (row) => rest("POST", "/rpc/delete_notification", { p_id: row.id }));
   const gone = new Set(done.map((row) => row.id));
@@ -2631,6 +2652,8 @@ $("alerts-bulk").addEventListener("change", () => {
 });
 
 function drawAlerts() {
+  for (const control of document.querySelectorAll("#alerts-refresh, #alerts-archived, #badge-on")) control.disabled = false;
+  $("alerts-working").classList.add("hidden");
   const list = $("alert-list");
   list.replaceChildren();
   drawTagFilter();
@@ -2668,8 +2691,8 @@ function drawAlerts() {
     const acts = element("div", "alert-acts");
     acts.append(
       showArchived
-        ? iconButton(ICON.restore, "Put back in the notifications", () => void archiveAlert(row, false))
-        : iconButton(ICON.archive, "Archive", () => void archiveAlert(row, true)),
+        ? iconButton(ICON.restore, "Put back in the notifications", (event) => void archiveAlert(row, false, event.currentTarget))
+        : iconButton(ICON.archive, "Archive", (event) => void archiveAlert(row, true, event.currentTarget)),
       iconButton(ICON.trash, "Delete", () => { confirming = row.id; drawAlerts(); }),
     );
     li.append(acts);
@@ -2807,7 +2830,7 @@ function drawAlert() {
     manage.append(askDelete(shown));
   } else {
     manage.append(
-      button(shown.archived_at ? "Put back" : "Archive", "flat", () => void archiveAlert(shown, !shown.archived_at)),
+      button(shown.archived_at ? "Put back" : "Archive", "flat", (event) => void archiveAlert(shown, !shown.archived_at, event.currentTarget)),
       button("Delete", "flat", () => { confirming = shown.id; drawAlert(); }),
     );
   }
@@ -4253,7 +4276,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.33";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.34";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v28";  // bumped for MBC-022: a pressed job button spins, and the job is pending at once
+const CACHE = "mobile-controller-shell-v29";  // bumped for MBC-024 (Todoist account timezone) and the instant disable-and-spin on Notifications and Callbacks
 const APP_SHELL = [
   "./",
   "./index.html",

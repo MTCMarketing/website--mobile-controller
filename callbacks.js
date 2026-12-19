@@ -96,13 +96,23 @@
     return wall - offsetAt(first, zone);
   }
 
-  /** When a Todoist task is due, from its `due`: { at, allDay }. A date with no time is all day. A time with no zone is read in the task's own timezone, else in `zone`. at is NaN when there is no due. */
-  function dueOf(due, zone) {
+  /** A timezone name the browser knows, else "". */
+  function validZone(name) {
+    try { if (typeof name === "string" && name) { new Intl.DateTimeFormat("en-CA", { timeZone: name }); return name; } } catch { /* not one */ }
+    return "";
+  }
+
+  /**
+   * When a Todoist task is due, from its `due`: { at, allDay }. A date with no time is all day, on its own day in `zone` (the screen's). A time ending in Z or an offset is that
+   * moment. A time with no zone is "floating" -- what Todoist makes of a time typed in its own app -- and means that wall-clock time in the task's own timezone, else in the
+   * Todoist ACCOUNT's timezone (`floatingZone`), else in `zone`. at is NaN when there is no due.
+   */
+  function dueOf(due, zone, floatingZone) {
     const date = due && typeof due.date === "string" ? due.date.trim() : "";
     if (!date) return { at: NaN, allDay: false };
     if (!date.includes("T")) return { at: localToEpoch(date + "T00:00:00", zone), allDay: true };
     if (/(Z|[+-]\d{2}:?\d{2})$/.test(date)) return { at: Date.parse(date), allDay: false };
-    return { at: localToEpoch(date, typeof due.timezone === "string" && due.timezone ? due.timezone : zone), allDay: false };
+    return { at: localToEpoch(date, validZone(due.timezone) || validZone(floatingZone) || zone), allDay: false };
   }
 
   const stamp = (value) => { const at = typeof value === "string" ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : NaN; };
@@ -165,18 +175,18 @@
    * Open tasks are the ones asked for by label, so all are taken; closed ones come from everything closed lately, so only the dialer's are (its label, or its marker).
    * A task with no usable time is left out.
    */
-  function itemsFromTodoist(open, closed, zone) {
+  function itemsFromTodoist(open, closed, zone, floatingZone) {
     const items = [];
     for (const task of Array.isArray(open) ? open : []) {
       if (!task) continue;
-      const due = dueOf(task.due, zone);
+      const due = dueOf(task.due, zone, floatingZone);
       const at = Number.isFinite(due.at) ? due.at : stamp(task.added_at || task.created_at);
       if (Number.isFinite(at)) items.push(itemOf(task, "callback", at, Number.isFinite(due.at) && due.allDay));
     }
     for (const task of Array.isArray(closed) ? closed : []) {
       if (!task || !isDialer(task)) continue;
       const at = stamp(task.completed_at);
-      const due = dueOf(task.due, zone);
+      const due = dueOf(task.due, zone, floatingZone);
       const when = Number.isFinite(at) ? at : due.at;
       if (Number.isFinite(when)) items.push(itemOf(task, "order", when, false));
     }
@@ -214,5 +224,5 @@
     return next ? next.id : null;
   }
 
-  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, parseDescription, localToEpoch, dueOf, formatPhone, formatNote, summaryOf, itemsFromTodoist, byDay, dotsFor, tally, nextUp };
+  return { dayKey, weekdayOf, addDays, weekOf, monthGrid, shiftMonth, parseDescription, localToEpoch, validZone, dueOf, formatPhone, formatNote, summaryOf, itemsFromTodoist, byDay, dotsFor, tally, nextUp };
 });
