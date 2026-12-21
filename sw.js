@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v31";  // bumped for MBC-027: Contacts, and the menu order
+const CACHE = "mobile-controller-shell-v32";  // bumped for MBC-026: a campaign dropdown on the Planned view
 const APP_SHELL = [
   "./",
   "./index.html",

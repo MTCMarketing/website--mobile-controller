@@ -48,5 +48,19 @@
     };
   }
 
-  return { keyOf, toggled, ordered, views };
+  const NONE = "No campaign";
+
+  /** The campaigns among these jobs, by name, each with how many jobs it has: [{ name, count }]. A job with no campaign is counted under "No campaign". */
+  function campaigns(jobs, nameOf) {
+    const counts = new Map();
+    for (const job of jobs) { const name = nameOf(job) || NONE; counts.set(name, (counts.get(name) || 0) + 1); }
+    return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => (a.name === NONE ? 1 : b.name === NONE ? -1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  /** The jobs of one campaign ("all" is every one). */
+  function inCampaign(jobs, name, nameOf) {
+    return !name || name === "all" ? jobs : jobs.filter((job) => (nameOf(job) || NONE) === name);
+  }
+
+  return { keyOf, toggled, ordered, views, campaigns, inCampaign, NONE };
 });

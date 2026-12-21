@@ -173,6 +173,9 @@
   li.job.plan .plan-src { color: var(--muted); font-size: 12px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
   li.job.plan .plan-camp { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   li.job.plan > button { flex: none; }
+  #planned-filter { margin: 0 0 8px; }
+  #planned-filter .plan-label { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
+  #planned-filter select { flex: 1; min-width: 0; }
   #active li[data-pending="true"] { color: var(--accent); }
   #active .pending-tag { font-size: 12px; font-weight: 600; color: var(--accent); }
   label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0; }
@@ -675,6 +678,11 @@
       <button class="flat" id="flagged" aria-pressed="false">Flagged</button>
       <button class="flat" id="open-archive">Archived</button>
     </div>
+    <!-- MBC-026. There are many planned jobs: the campaign narrows them. Shown only in the Planned view. -->
+    <div class="row hidden" id="planned-filter">
+      <label for="planned-campaign" class="plan-label">Campaign</label>
+      <select class="parts" id="planned-campaign" aria-label="Campaign"></select>
+    </div>
     <!-- job settings (SPT-074): what a start and a verify sent from here carry -->
     <label class="check"><input type="checkbox" id="exclude208"> Exclude (208) phone numbers <small>(never for a job in Idaho)</small></label>
     <label class="check"><input type="checkbox" id="noWebsite"> Verify only businesses without a website <small>(much faster)</small></label>
@@ -920,6 +928,7 @@ let archivedJobs = null;
 let onlyPending = false;   // SPT-091: the jobs made and not started yet
 let onlyFlagged = false;   // MBC-018, MBC-025: the jobs flagged by hand, and the ones gone quiet (a running job that has said nothing for QUIET_MS or more)
 let onlyPlanned = false;   // MBC-026: the jobs made and not started, a line each with its Start
+let plannedCampaign = "all"; // MBC-026: the campaign the Planned view is narrowed to
 let alertFrom = "alerts";  // MBC-027: the screen a notification was opened from (Notifications or Contacts), which Back and archive or delete return to
 let contactKey = "all";    // MBC-027: which kind Contacts is showing
 let progress = [];         // SPT-090: where the ingesting of each job's data has got to
@@ -1578,11 +1587,27 @@ function drawJobs() {
   $("planned").setAttribute("aria-pressed", onlyPlanned ? "true" : "false");
   $("flagged").textContent = onlyFlagged ? "All jobs" : "Flagged (" + view.flagged.length + ")";
   $("flagged").setAttribute("aria-pressed", onlyFlagged ? "true" : "false");
-  const shown = onlyPending ? view.pending : onlyPlanned ? view.planned : onlyFlagged ? view.flagged : view.main;
+  // MBC-026. In Planned, a dropdown narrows the jobs to one campaign.
+  const JV = window.MCJobViews;
+  $("planned-filter").classList.toggle("hidden", !onlyPlanned);
+  let plannedRows = view.planned;
+  if (onlyPlanned) {
+    const groups = JV.campaigns(view.planned, campaignOf);
+    if (plannedCampaign !== "all" && !groups.some((one) => one.name === plannedCampaign)) plannedCampaign = "all";
+    const pick = $("planned-campaign");
+    pick.replaceChildren(...[{ name: "all", label: "All campaigns (" + view.planned.length + ")" }, ...groups.map((one) => ({ name: one.name, label: one.name + " (" + one.count + ")" }))].map((one) => {
+      const option = element("option", "", one.label);
+      option.value = one.name;
+      return option;
+    }));
+    pick.value = plannedCampaign;
+    plannedRows = JV.inCampaign(view.planned, plannedCampaign, campaignOf);
+  }
+  const shown = onlyPending ? view.pending : onlyPlanned ? plannedRows : onlyFlagged ? view.flagged : view.main;
   if (shown.length === 0) {
     list.append(element("li", "job",
       onlyPending ? "No job is waiting to start." :
-      onlyPlanned ? "No job is planned: every job that was made has started." :
+      onlyPlanned ? "No job in the project is planned (made and not started). The planner's own list of squares that have no job yet is worked out in the planner and is not in the project, so it cannot be listed here." :
       onlyFlagged ? "No job is flagged. A job is flagged by hand (Flag, on its card) or when it has gone quiet: running with no update for " + roughly(QUIET_MS) + "." :
       view.byHand.length > 0 && jobs.length > 0 ? "Every job is flagged. Press Flagged to see them." :
       "No job is in the project yet."));
@@ -1826,6 +1851,7 @@ $("open-archive").addEventListener("click", () => go("archive"));
 $("pending").addEventListener("click", () => { onlyPending = !onlyPending; if (onlyPending) { onlyFlagged = false; onlyPlanned = false; } draw(); });
 $("flagged").addEventListener("click", () => { onlyFlagged = !onlyFlagged; if (onlyFlagged) { onlyPending = false; onlyPlanned = false; } draw(); });
 $("planned").addEventListener("click", () => { onlyPlanned = !onlyPlanned; if (onlyPlanned) { onlyPending = false; onlyFlagged = false; } draw(); });
+$("planned-campaign").addEventListener("change", () => { plannedCampaign = $("planned-campaign").value; draw(); });
 $("archive-refresh").addEventListener("click", () => void loadArchived());
 
 /* The list is read again every ten seconds while it is on screen. */
@@ -4437,7 +4463,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.36";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.37";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
