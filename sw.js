@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v30";  // bumped for MBC-025 (Flag a job) and MBC-026 (the Planned view): jobviews.js
+const CACHE = "mobile-controller-shell-v31";  // bumped for MBC-027: Contacts, and the menu order
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./keystorage.js",
   "./keystorage-ui.js",
   "./jobviews.js",
+  "./contacts.js",
   "./callbacks.js",
   "./callbacks-ui.js",
   "./trusted-keys.json",

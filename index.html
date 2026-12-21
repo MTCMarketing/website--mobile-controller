@@ -155,6 +155,16 @@
   /* an icon button that was pressed shows only the spinner */
   li.alert .alert-acts button.spinning svg { display: none; }
   li.alert .alert-acts button.spinning::before { margin: 0; }
+  /* MBC-027. Contacts: a row is a notification card with what was said under its title, and a small phone or message mark on the right. */
+  #contact-kinds { margin-bottom: 4px; }
+  #contact-kinds button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #contact-kinds .count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; text-align: center; }
+  #contact-list { list-style: none; margin: 8px 0 0; padding: 0; }
+  #contact-list .cb-none { padding: 18px 4px; color: var(--muted); font-size: 14px; }
+  #contact-list li.alert { align-items: flex-start; flex-wrap: nowrap; cursor: pointer; }
+  #contact-list .alert-body { flex: 1; min-width: 0; }
+  #contact-list .contact-text { margin: 3px 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #contact-list .contact-icon { flex: none; color: var(--muted); padding-top: 2px; }
   /* MBC-025. A flagged job's mark. MBC-026. The planned jobs: a line each, with its Start. */
   .pill.flag-pill { color: var(--warn); border-color: var(--warn); }
   li.job.plan { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -525,14 +535,17 @@
       <span class="menu-dot hidden" id="menu-dot"></span>
     </button>
     <nav class="nav hidden" id="nav" aria-label="Main menu">
+      <!-- MBC-027. The top four: Dashboard, Notifications, Callbacks, Scraper. -->
       <button class="flat" type="button" data-go="dashboard">Dashboard</button>
-      <button class="flat" type="button" data-go="jobs">Scraper jobs</button>
       <!-- ETK-102. The count is the reason this item is worth having on a phone:
            it answers "is there anything?" without opening anything. -->
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
+      <button class="flat" type="button" data-go="callbacks">Callbacks</button>
+      <button class="flat" type="button" data-go="jobs">Scraper</button>
+      <!-- MBC-027. Missed calls and messages, from the dialer and from Google Voice. -->
+      <button class="flat" type="button" data-go="contacts">Contacts <span class="count hidden" id="unseen-contacts">0</span></button>
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
       <!-- GMG-012. Trackers and tasks are one screen, so they are one way in. -->
-      <button class="flat" type="button" data-go="callbacks">Callbacks</button>
       <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers &amp; tasks</button>
       <button class="flat" type="button" data-go="settings">Settings</button>
       <button class="flat" type="button" id="out">Sign out</button>
@@ -749,6 +762,17 @@
 
   <!-- ── one of them, in full ───────────────────────────────────────── -->
   <!-- MBC-019. Callbacks, read from Todoist with the key TODOIST_API_KEY in the Key Manager: a week bar, a month with dotted days, and the day's list (callbacks.js, callbacks-ui.js). -->
+  <!-- MBC-027. Contacts: a bucket for missed calls and messages (the dialer's and Google Voice's). Each is a notification with a contact tag (contacts.js). -->
+  <section class="card hidden" id="contacts">
+    <div class="card-head">
+      <h2>Contacts</h2>
+      <button class="flat" id="contacts-refresh" type="button">Refresh</button>
+    </div>
+    <div class="toolbar" id="contact-kinds" role="group" aria-label="Show"></div>
+    <p class="said" id="contacts-said" role="status"></p>
+    <ul id="contact-list" aria-label="Missed calls and messages"></ul>
+  </section>
+
   <section class="card hidden" id="callbacks">
     <div id="callbacks-box"></div>
   </section>
@@ -773,6 +797,7 @@
 <script src="keystorage.js"></script>
 <script src="keystorage-ui.js"></script>
 <script src="jobviews.js"></script>
+<script src="contacts.js"></script>
 <script src="callbacks.js"></script>
 <script src="callbacks-ui.js"></script>
 <script>
@@ -895,6 +920,8 @@ let archivedJobs = null;
 let onlyPending = false;   // SPT-091: the jobs made and not started yet
 let onlyFlagged = false;   // MBC-018, MBC-025: the jobs flagged by hand, and the ones gone quiet (a running job that has said nothing for QUIET_MS or more)
 let onlyPlanned = false;   // MBC-026: the jobs made and not started, a line each with its Start
+let alertFrom = "alerts";  // MBC-027: the screen a notification was opened from (Notifications or Contacts), which Back and archive or delete return to
+let contactKey = "all";    // MBC-027: which kind Contacts is showing
 let progress = [];         // SPT-090: where the ingesting of each job's data has got to
 let progressTimer = 0;
 // the state each job's square is in, as the planner stamped it (SPT-073): the (208) numbers are never left out of a job in Idaho (Nate, Nov 3)
@@ -916,7 +943,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks", "contacts"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -924,7 +951,7 @@ function show() {
   $("back-bar").classList.toggle("hidden", !inside || where === "dashboard");
   closeNav();
   // "Notifications" stays lit while one of them is open.
-  const lit = where === "alert" ? "alerts" : where === "archive" ? "jobs" : where;
+  const lit = where === "alert" ? alertFrom : where === "archive" ? "jobs" : where;
   // GMG-008. Which optional screens the project turns on is read once signed in.
   if (inside && !featuresLoaded) void loadFeatures();
   for (const item of document.querySelectorAll("#nav [data-go]")) {
@@ -1039,7 +1066,7 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard", contacts: "dashboard" };
 
 function go(next) {
   // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
@@ -1054,6 +1081,7 @@ function go(next) {
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
   else if (next === "callbacks") window.MBCCallbacks.open();
+  else if (next === "contacts") { contactKey = "all"; drawContacts(); void loadAlerts(); }
   else if (next === "trackers") {
     formOpen = null;
     showTrackerTab(trackerTab);
@@ -1079,7 +1107,7 @@ for (const item of document.querySelectorAll("#nav [data-go]")) {
 $("back").addEventListener("click", () => {
   const next = BACK[where] || "dashboard";
   // The list it came from is already on screen, so it is not read again.
-  if (where === "alert") { say("alert-said", ""); where = "alerts"; show(); return; }
+  if (where === "alert") { say("alert-said", ""); where = alertFrom; show(); if (where === "contacts") drawContacts(); return; }
   go(next);
 });
 
@@ -2349,7 +2377,9 @@ let showArchived = false;  // MBC-003: the list shows what was put away instead 
 let confirming = null;     // the id of the notification whose delete is being asked about
 
 // What was archived is out of the way, so it is not waiting to be read.
-const unseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at).length;
+// MBC-027: a missed call or a message (a contact tag) is in Contacts, not in Notifications, and has its own count.
+const unseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at && !window.MCContacts.isContact(one)).length;
+const contactUnseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at && window.MCContacts.isContact(one)).length;
 /** Tags toggled off, in state so they stay off next time the app opens. */
 const hiddenTags = () => new Set(Array.isArray(state.hiddenTags) ? state.hiddenTags : []);
 function toggleTag(tag) {
@@ -2361,21 +2391,24 @@ function toggleTag(tag) {
 }
 const visibleAlerts = () => {
   const hidden = hiddenTags();
-  return alerts.filter((one) => (showArchived ? one.archived_at : !one.archived_at) && !(one.tag && hidden.has(one.tag)));
+  return alerts.filter((one) => (showArchived ? one.archived_at : !one.archived_at) && !(one.tag && hidden.has(one.tag)) && !window.MCContacts.isContact(one));
 };
 /** A tag's fixed colour, or the same blue a tag gets when none has been recorded yet. */
 const tagColor = (tag) => (notifyTags.find((one) => one.tag === tag) || {}).color || "#1d4ed8";
 
 /** The count, in the menu, on its dot and on the app icon. */
-function paintUnseen(count) {
-  const badge = $("unseen");
-  badge.textContent = String(count);
-  badge.classList.toggle("hidden", count === 0);
+function paintUnseen(count, contacts = 0) {
+  // `count` is everything unread; the menu splits it into Notifications and Contacts, the dot and the icon carry all of it.
+  const notes = Math.max(0, count - contacts);
+  $("unseen").textContent = String(notes);
+  $("unseen").classList.toggle("hidden", notes === 0);
+  $("unseen-contacts").textContent = String(contacts);
+  $("unseen-contacts").classList.toggle("hidden", contacts === 0);
   $("menu-dot").classList.toggle("hidden", count === 0);
   setBadge(count);
 }
 
-const showUnseen = () => paintUnseen(unseenCount());
+const showUnseen = () => paintUnseen(unseenCount() + contactUnseenCount(), contactUnseenCount());
 
 /* ---------------------------------------------------------------------------
  *  The number on the home-screen icon.   (ETK-110)
@@ -2417,12 +2450,13 @@ async function countUnseen() {
   try {
     let rows;
     try {
-      rows = await rest("GET", "/notifications?select=id&seen_at=is.null&archived_at=is.null&limit=99");
+      rows = await rest("GET", "/notifications?select=id,tag&seen_at=is.null&archived_at=is.null&limit=99");
     } catch {
       // No archived_at column until notifications-manage.sql has been run: count them all.
-      rows = await rest("GET", "/notifications?select=id&seen_at=is.null&limit=99");
+      rows = await rest("GET", "/notifications?select=id,tag&seen_at=is.null&limit=99");
     }
-    paintUnseen(Array.isArray(rows) ? rows.length : 0);
+    const unread = Array.isArray(rows) ? rows : [];
+    paintUnseen(unread.length, unread.filter((one) => window.MCContacts.isContact(one)).length);
   } catch {
     /* The table may not be there yet. The icon simply carries no number. */
   }
@@ -2450,6 +2484,12 @@ async function loadAlerts() {
   say("alerts-said", "Reading…");
   try {
     alerts = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=100")) || [];
+    // MBC-027. The contacts are read on their own, so a run of job notifications cannot push them out of the newest hundred.
+    try {
+      const found = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=200&tag=in.(" + window.MCContacts.tags().join(",") + ")")) || [];
+      const have = new Set(alerts.map((one) => one.id));
+      alerts = alerts.concat(found.filter((one) => !have.has(one.id)));
+    } catch { /* the main list still stands */ }
     try {
       notifyTags = (await rest("GET", "/notify_tags?select=tag,color")) || [];
     } catch {
@@ -2474,6 +2514,7 @@ function alertsSaid() {
 
 /** Whatever changed in `alerts`, shown again: the list, the counts and the line under the title. */
 function changed(said, tone) {
+  drawContacts();
   drawAlerts();
   showUnseen();
   say("alerts-said", said || alertsSaid(), tone);
@@ -2534,9 +2575,10 @@ const redrawAlerts = () => (where === "alert" ? drawAlert() : drawAlerts());
 /** After one was archived or deleted: back to the list, which no longer has it. */
 function leave(said) {
   shown = null;
-  where = "alerts";
+  where = alertFrom;
   show();
   changed(said, "ok");
+  if (where === "contacts") say("contacts-said", said, "ok");
 }
 
 async function archiveAlert(row, on, pressed) {
@@ -2587,6 +2629,72 @@ async function readAll() {
   if (failed.length === 0) return changed("All " + waiting.length + " marked read.", "ok");
   changed(failed.length + " of " + waiting.length + " could not be marked read: " + failed[0].reason.message, "bad");
 }
+
+/**
+ * MBC-027. Contacts: the missed calls and messages, newest first, one kind at a time (All, Dialer calls, Dialer SMS, Voice calls, Voice SMS). A row is a notification with a
+ * contact tag; pressing it opens the notification (and marks it read) and Back comes back here. Nothing is sent from here.
+ */
+const CALL_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>';
+const SMS_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+
+function drawContacts() {
+  const list = $("contact-list");
+  if (!list) return;
+  const C = window.MCContacts;
+  const choices = C.filters(alerts);
+  const archivedRows = C.contactsOf(alerts).filter((one) => one.archived_at);
+  if (archivedRows.length > 0) choices.push({ key: "archived", label: "Archived", count: archivedRows.length, unread: 0 });
+  if (!choices.some((one) => one.key === contactKey)) contactKey = "all";
+  const bar = $("contact-kinds");
+  bar.replaceChildren();
+  for (const one of choices) {
+    const chip = element("button", "flat", one.label + (one.count ? " (" + one.count + ")" : ""));
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", one.key === contactKey ? "true" : "false");
+    if (one.unread) chip.append(" ", element("span", "count", String(one.unread)));
+    chip.addEventListener("click", () => { contactKey = one.key; drawContacts(); });
+    bar.append(chip);
+  }
+  const rows = contactKey === "archived" ? archivedRows : C.select(alerts, contactKey);
+  const unread = rows.filter((one) => !one.seen_at).length;
+  if (where === "contacts") say("contacts-said", rows.length === 0 ? "" : unread === 0 ? rows.length + (rows.length === 1 ? " item, all read." : " items, all read.") : unread + " unread of " + rows.length + ".");
+  list.replaceChildren();
+  if (rows.length === 0) {
+    list.append(element("li", "cb-none", contactKey === "all"
+      ? "Nothing here yet. Missed calls and messages from the dialer and from Google Voice appear here as they arrive."
+      : "Nothing of this kind yet."));
+    return;
+  }
+  for (const row of rows) {
+    const kind = C.kindOf(row);
+    const li = element("li", "alert");
+    li.dataset.level = row.level || "info";
+    li.dataset.unseen = row.seen_at ? "no" : "yes";
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.append(element("span", "dot"));
+    const body = element("div", "alert-body");
+    const titleLine = element("div", "alert-title");
+    const badge = element("span", "tag-badge", kind.label);
+    badge.dataset.tag = row.tag;
+    badge.style.setProperty("--tag-color", tagColor(row.tag) === "#1d4ed8" ? kind.color : tagColor(row.tag));
+    badge.classList.toggle("is-read", !!row.seen_at);
+    titleLine.append(badge, document.createTextNode(row.title || "Unknown caller"));
+    body.append(titleLine);
+    if (row.body) body.append(element("div", "contact-text", row.body));
+    body.append(element("div", "alert-foot", [kind.source, when(row.created_at), row.seen_at ? "read" : "unread"].filter(Boolean).join(" · ")));
+    li.append(body);
+    const icon = element("span", "contact-icon");
+    icon.innerHTML = kind.type === "call" ? CALL_ICON : SMS_ICON;
+    li.append(icon);
+    const open = () => void openAlert(row);
+    li.addEventListener("click", open);
+    li.addEventListener("keydown", (event) => { if (event.target === li && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); open(); } });
+    list.append(li);
+  }
+}
+
+$("contacts-refresh").addEventListener("click", () => { say("contacts-said", "Reading…"); void loadAlerts(); });
 
 /** The row of tag chips above the list: click one to toggle it on or off. (MBC-005) */
 function drawTagFilter() {
@@ -2760,6 +2868,7 @@ function drawAlerts() {
 }
 
 async function openAlert(row) {
+  alertFrom = where === "contacts" ? "contacts" : "alerts";
   shown = row;
   confirming = null;
   where = "alert";
@@ -4328,7 +4437,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.35";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.36";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
