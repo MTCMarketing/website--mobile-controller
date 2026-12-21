@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v29";  // bumped for MBC-024 (Todoist account timezone) and the instant disable-and-spin on Notifications and Callbacks
+const CACHE = "mobile-controller-shell-v30";  // bumped for MBC-025 (Flag a job) and MBC-026 (the Planned view): jobviews.js
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   "./plugins.js",
   "./keystorage.js",
   "./keystorage-ui.js",
+  "./jobviews.js",
   "./callbacks.js",
   "./callbacks-ui.js",
   "./trusted-keys.json",

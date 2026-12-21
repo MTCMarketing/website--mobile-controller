@@ -155,6 +155,14 @@
   /* an icon button that was pressed shows only the spinner */
   li.alert .alert-acts button.spinning svg { display: none; }
   li.alert .alert-acts button.spinning::before { margin: 0; }
+  /* MBC-025. A flagged job's mark. MBC-026. The planned jobs: a line each, with its Start. */
+  .pill.flag-pill { color: var(--warn); border-color: var(--warn); }
+  li.job.plan { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  li.job.plan .plan-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  li.job.plan .plan-main b { font-size: 15px; }
+  li.job.plan .plan-src { color: var(--muted); font-size: 12px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  li.job.plan .plan-camp { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  li.job.plan > button { flex: none; }
   #active li[data-pending="true"] { color: var(--accent); }
   #active .pending-tag { font-size: 12px; font-weight: 600; color: var(--accent); }
   label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 6px 0; }
@@ -650,6 +658,7 @@
     </div>
     <div class="toolbar">
       <button class="flat" id="pending" aria-pressed="false">Pending</button>
+      <button class="flat" id="planned" aria-pressed="false">Planned</button>
       <button class="flat" id="flagged" aria-pressed="false">Flagged</button>
       <button class="flat" id="open-archive">Archived</button>
     </div>
@@ -763,6 +772,7 @@
 <script src="plugins.js"></script>
 <script src="keystorage.js"></script>
 <script src="keystorage-ui.js"></script>
+<script src="jobviews.js"></script>
 <script src="callbacks.js"></script>
 <script src="callbacks-ui.js"></script>
 <script>
@@ -883,7 +893,8 @@ const opened = new Set();        // the jobs whose More is open, kept over the l
 const queriesOf = new Map();     // "machine|id" -> the job's queries, read when its More is opened
 let archivedJobs = null;
 let onlyPending = false;   // SPT-091: the jobs made and not started yet
-let onlyFlagged = false;   // MBC-018: the jobs flagged as quiet (a running job that has said nothing for QUIET_MS or more)
+let onlyFlagged = false;   // MBC-018, MBC-025: the jobs flagged by hand, and the ones gone quiet (a running job that has said nothing for QUIET_MS or more)
+let onlyPlanned = false;   // MBC-026: the jobs made and not started, a line each with its Start
 let progress = [];         // SPT-090: where the ingesting of each job's data has got to
 let progressTimer = 0;
 // the state each job's square is in, as the planner stamped it (SPT-073): the (208) numbers are never left out of a job in Idaho (Nate, Nov 3)
@@ -1433,6 +1444,17 @@ function roughly(ms) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? hours + " h" : Math.round(hours / 24) + " days";
 }
+/* MBC-025. A job flagged by hand is out of the main flow and listed under Flagged. The flags are kept on this phone (state.flagged: machine|job keys). */
+const flaggedKeys = () => (Array.isArray(state.flagged) ? state.flagged : []);
+const isFlagged = (job) => flaggedKeys().includes(window.MCJobViews.keyOf(job));
+function toggleFlag(job) {
+  const now = !isFlagged(job);
+  state = { ...state, flagged: window.MCJobViews.toggled(flaggedKeys(), job) };
+  write(state);
+  say("act-said", now ? "Job " + job.id + " is flagged and out of the list. Press Flagged to see it." : "Job " + job.id + " is back in the list.");
+  draw();
+}
+
 /** How long a running job has said nothing, when that is long enough to flag it (the orange "no update for ..." and the Flagged button); otherwise 0. */
 function quietFor(job) {
   if (job.status !== "running" || !job.updated) return 0;
@@ -1491,6 +1513,25 @@ function drawActive() {
   }
 }
 
+/** MBC-026. The planned jobs: made and not started, one line each with its Start. The same Start as on a job's card (and the same instant spinner and pending). */
+function drawPlanned(list, rows) {
+  for (const job of rows) {
+    const subject = "job " + job.id + " on " + job.machine;
+    const li = element("li", "job plan");
+    li.dataset.machine = job.machine;
+    li.dataset.jobId = String(job.id);
+    const main = element("div", "plan-main");
+    main.append(element("b", "", job.machine + " · Job " + job.id), element("span", "plan-src", job.source));
+    const campaign = campaignOf(job);
+    if (campaign) main.append(element("span", "plan-camp", campaign));
+    li.append(main);
+    const start = button("Start", "", () => void send(job, "start-job"), "Start " + subject);
+    if (pendingPass.has(keyOf(job))) start.disabled = true;
+    li.append(start);
+    list.append(li);
+  }
+}
+
 function draw() {
   drawJobs();
   paintPressed();
@@ -1501,18 +1542,25 @@ function drawJobs() {
   const list = $("list");
   list.replaceChildren();
 
-  const pendingJobs = jobs.filter(canMove);
-  $("pending").textContent = onlyPending ? "All jobs" : "Pending (" + pendingJobs.length + ")";
+  // MBC-018, MBC-025, MBC-026. Which jobs are in which view is worked out in jobviews.js. One filter at a time.
+  const view = window.MCJobViews.views(jobs, flaggedKeys(), { pending: canMove, planned: (job) => job.status === "new", quiet: (job) => quietFor(job) > 0 });
+  $("pending").textContent = onlyPending ? "All jobs" : "Pending (" + view.pending.length + ")";
   $("pending").setAttribute("aria-pressed", onlyPending ? "true" : "false");
-  // MBC-018. Flagged: the jobs that have gone quiet. One filter at a time, with Pending.
-  const flaggedJobs = jobs.filter((job) => quietFor(job) > 0);
-  $("flagged").textContent = onlyFlagged ? "All jobs" : "Flagged (" + flaggedJobs.length + ")";
+  $("planned").textContent = onlyPlanned ? "All jobs" : "Planned (" + view.planned.length + ")";
+  $("planned").setAttribute("aria-pressed", onlyPlanned ? "true" : "false");
+  $("flagged").textContent = onlyFlagged ? "All jobs" : "Flagged (" + view.flagged.length + ")";
   $("flagged").setAttribute("aria-pressed", onlyFlagged ? "true" : "false");
-  const shown = onlyPending ? pendingJobs : onlyFlagged ? flaggedJobs : jobs;
+  const shown = onlyPending ? view.pending : onlyPlanned ? view.planned : onlyFlagged ? view.flagged : view.main;
   if (shown.length === 0) {
-    list.append(element("li", "job", onlyPending ? "No job is waiting to start." : onlyFlagged ? "No job is flagged: every running job has reported within the last " + roughly(QUIET_MS) + "." : "No job is in the project yet."));
+    list.append(element("li", "job",
+      onlyPending ? "No job is waiting to start." :
+      onlyPlanned ? "No job is planned: every job that was made has started." :
+      onlyFlagged ? "No job is flagged. A job is flagged by hand (Flag, on its card) or when it has gone quiet: running with no update for " + roughly(QUIET_MS) + "." :
+      view.byHand.length > 0 && jobs.length > 0 ? "Every job is flagged. Press Flagged to see them." :
+      "No job is in the project yet."));
     return;
   }
+  if (onlyPlanned) { drawPlanned(list, shown); return; }
 
   for (const job of shown) {
     const subject = "job " + job.id + " on " + job.machine;
@@ -1532,6 +1580,7 @@ function drawJobs() {
     const top = element("div", "job-top");
     if (row.dataset.finished === "true") top.append(element("span", "done-mark", "✓ Finished"));
     top.append(element("strong", "", job.machine + " · job " + job.id));
+    if (isFlagged(job)) top.append(element("span", "pill flag-pill", "⚑ Flagged"));
     const pill = element("span", "pill", "Scrape: " + label);
     pill.dataset.tone = tone;
     pill.dataset.pass = "scrape";
@@ -1643,6 +1692,8 @@ function drawJobs() {
       const arch = button("Archive", "flat", () => archive(job), "Archive " + subject);
       if (busyJob) { arch.disabled = true; arch.title = "Break it first"; }
       acts.append(arch);
+      // MBC-025: out of the main flow into Flagged (kept on this phone, so it works while the job runs too)
+      acts.append(button(isFlagged(job) ? "Unflag" : "Flag", "flat", () => toggleFlag(job), (isFlagged(job) ? "Unflag " : "Flag ") + subject));
       // SPT-080: a job that has not started can go to another machine
       const machines = [...new Set(jobs.map((j) => j.machine))].sort();
       if (canMove(job) && machines.length > 1) {
@@ -1711,7 +1762,7 @@ function jobHead(job, row) {
   badge.dataset.tone = tone;
   line.append(
     element("span", "mach", job.machine),
-    element("span", "name", (jobFinished(job) ? "✓ " : "") + "Job " + job.id),
+    element("span", "name", (jobFinished(job) ? "✓ " : "") + (isFlagged(job) ? "⚑ " : "") + "Job " + job.id),
     badge,
     chev,
   );
@@ -1744,8 +1795,9 @@ function miniMeter(kind, label, value) {
 
 $("refresh").addEventListener("click", () => void load());
 $("open-archive").addEventListener("click", () => go("archive"));
-$("pending").addEventListener("click", () => { onlyPending = !onlyPending; if (onlyPending) onlyFlagged = false; draw(); });
-$("flagged").addEventListener("click", () => { onlyFlagged = !onlyFlagged; if (onlyFlagged) onlyPending = false; draw(); });
+$("pending").addEventListener("click", () => { onlyPending = !onlyPending; if (onlyPending) { onlyFlagged = false; onlyPlanned = false; } draw(); });
+$("flagged").addEventListener("click", () => { onlyFlagged = !onlyFlagged; if (onlyFlagged) { onlyPending = false; onlyPlanned = false; } draw(); });
+$("planned").addEventListener("click", () => { onlyPlanned = !onlyPlanned; if (onlyPlanned) { onlyPending = false; onlyFlagged = false; } draw(); });
 $("archive-refresh").addEventListener("click", () => void loadArchived());
 
 /* The list is read again every ten seconds while it is on screen. */
@@ -4276,7 +4328,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.34";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.35";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
