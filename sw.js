@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v32";  // bumped for MBC-026: a campaign dropdown on the Planned view
+const CACHE = "mobile-controller-shell-v33";  // bumped for SPT-207: shared flags, and a verify that its note says runs
 const APP_SHELL = [
   "./",
   "./index.html",

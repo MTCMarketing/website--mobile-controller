@@ -1334,11 +1334,18 @@ const toneOf = (status) =>
 const allDone = (c) => !!c && c.total > 0 && c.done === c.total;
 /** Every query scraped and the machine still running the job: what it is doing now is the verify (SPT-102). */
 const verifyInferred = (job) => job.status === "running" && allDone(job.scraped) && !(job.verified && allDone(job.verified));
-const isVerifying = (job) => job.verifyStatus === "running" || job.verifyStatus === "blocked" || job.verifyStatus === "capcha" || verifyInferred(job);
+// SPT-207: also when the job's note says its verify runs ("Split verify ...; running"), as the planner reads it: the phone said scraping and, after Verify, Failed
+const isVerifying = (job) => job.verifyStatus === "running" || job.verifyStatus === "blocked" || job.verifyStatus === "capcha" || verifyInferred(job) || window.MCJobViews.verifyGoingNow(job);
 /** A job whose every query is scraped is complete as a scrape, whatever stopped its process after (SPT-061); its own status is said too. */
 function scrapeWords(job) {
   // MBC-006. The header said Verifying while this said Scraping: a job that has scraped everything and is still running is verifying.
   if (verifyInferred(job)) return ["Complete", "Every query is scraped; the machine is now verifying.", "complete"];
+  // SPT-207: the machine runs this job's verify (its note says so): the scrape is not what runs, whatever is left of it
+  if (window.MCJobViews.verifyGoingNow(job)) {
+    return allDone(job.scraped)
+      ? ["Complete", "Every query is scraped; the machine is now verifying.", "complete"]
+      : ["Incomplete", "The machine is verifying this job now; some queries were not scraped.", toneOf("incomplete")];
+  }
   const [label, meaning] = wordsOf(job.status);
   if (allDone(job.scraped) && job.status !== "complete" && job.status !== "running" && !isBlocked(job.status)) {
     return ["Complete", "Every query is scraped. The job's status says \"" + label + "\", which is about the process that last ran it.", "complete"];
@@ -1355,7 +1362,7 @@ function filterVerified(job) {
 /** What the machine wrote for the verify, or what its count says; nothing made up. */
 function verifyWords(job) {
   // MBC-006. And "Not started" beside a header that said Verifying.
-  if (verifyInferred(job)) return ["Verifying", "The machine is verifying this job's businesses now.", "verifying"];
+  if (verifyInferred(job) || window.MCJobViews.verifyGoingNow(job)) return ["Verifying", "The machine is verifying this job's businesses now.", "verifying"];
   const kept = filterVerified(job);
   if (kept !== null) return ["Complete", "All " + kept + " businesses the verify's filter kept are verified; what is left is outside the filter.", "complete"];
   const said = job.verifyStatus.toLowerCase();
@@ -1391,6 +1398,7 @@ async function load() {
     draw();
     void loadProgress();
     void loadStates();
+    void loadFlags();
     const running = jobs.filter((job) => job.status === "running").length;
     const machines = new Set(jobs.map((job) => job.machine)).size;
     say("jobs-said", jobs.length + (jobs.length === 1 ? " job" : " jobs") + " on " + machines +
@@ -1481,13 +1489,51 @@ function roughly(ms) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? hours + " h" : Math.round(hours / 24) + " days";
 }
-/* MBC-025. A job flagged by hand is out of the main flow and listed under Flagged. The flags are kept on this phone (state.flagged: machine|job keys). */
-const flaggedKeys = () => (Array.isArray(state.flagged) ? state.flagged : []);
-const isFlagged = (job) => flaggedKeys().includes(window.MCJobViews.keyOf(job));
-function toggleFlag(job) {
+/* MBC-025. A job flagged by hand is out of the main flow and listed under Flagged.
+   SPT-207. The flags are the planner's shared list (its setting "scraper-planner:flagged-jobs:v1" in planner_docs, the jobs' titles), read with the jobs and
+   written through the project's store function, so the desktop and every phone see the same flags. The ones this phone kept before (state.flagged,
+   machine|job keys) are moved into it once, then forgotten here. */
+let sharedFlags = [];
+const flaggedKeys = () => sharedFlags;
+const isFlagged = (job) => sharedFlags.includes(window.MCJobViews.titleOf(job));
+async function saveFlags(titles) {
+  const response = await api("/functions/v1/store", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "put", docs: [window.MCJobViews.flagsDoc(titles)] }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error((body && (body.error || body.message)) || ("The project answered " + response.status + "."));
+  }
+  sharedFlags = window.MCJobViews.cleanTitles(titles);
+}
+async function loadFlags() {
+  if (!state.token) return;
+  try {
+    const response = await api("/rest/v1/planner_docs?select=data,deleted&collection=eq.setting&id=eq." + encodeURIComponent(window.MCJobViews.FLAGGED_KEY), { method: "GET" });
+    if (!response.ok) return;
+    const rows = await response.json();
+    sharedFlags = window.MCJobViews.flagsOfRow(Array.isArray(rows) ? rows[0] : null);
+    const old = window.MCJobViews.titlesOfOldKeys(state.flagged, jobs);
+    if (old.length > 0) {
+      await saveFlags([...sharedFlags, ...old]);
+      state = { ...state, flagged: [] };
+      write(state);
+    }
+    draw();
+  } catch {
+    /* not read now: the flags shown stay as they were, and the next read tries again */
+  }
+}
+async function toggleFlag(job) {
   const now = !isFlagged(job);
-  state = { ...state, flagged: window.MCJobViews.toggled(flaggedKeys(), job) };
-  write(state);
+  try {
+    await saveFlags(window.MCJobViews.withFlag(sharedFlags, job, now));
+  } catch (error) {
+    say("act-said", "Job " + job.id + " could not be " + (now ? "flagged" : "unflagged") + ": " + error.message, "bad");
+    return;
+  }
   say("act-said", now ? "Job " + job.id + " is flagged and out of the list. Press Flagged to see it." : "Job " + job.id + " is back in the list.");
   draw();
 }
@@ -1502,7 +1548,7 @@ function quietFor(job) {
 function workOf(job) {
   const said = job.verifyStatus.toLowerCase();
   if (said === "blocked" || said === "capcha" || isBlocked(job.status)) return "waiting for a captcha";
-  if (said === "running") return "verifying";
+  if (said === "running" || window.MCJobViews.verifyGoingNow(job)) return "verifying";
   if (job.status !== "running") return "";
   return verifyInferred(job) ? "verifying" : "scraping";
 }
