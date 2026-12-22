@@ -1399,10 +1399,13 @@ async function load() {
     void loadProgress();
     void loadStates();
     void loadFlags();
-    const running = jobs.filter((job) => job.status === "running").length;
+    clearRecovered();
+    // MBC-028. A job that says running but has sent nothing for QUIET_MS or more is not counted as running: it is told apart, so a count never says a dead scraper is working.
+    const running = jobs.filter((job) => job.status === "running" && quietFor(job) === 0).length;
+    const silent = jobs.filter((job) => quietFor(job) > 0).length;
     const machines = new Set(jobs.map((job) => job.machine)).size;
     say("jobs-said", jobs.length + (jobs.length === 1 ? " job" : " jobs") + " on " + machines +
-      (machines === 1 ? " machine" : " machines") + " · " + running + " running · read " +
+      (machines === 1 ? " machine" : " machines") + " · " + running + " running" + (silent ? " · " + silent + " not reporting" : "") + " · read " +
       new Date().toLocaleTimeString());
   } catch (error) {
     if (state.token) say("jobs-said", "Could not read it: " + error.message, "bad");
@@ -1448,7 +1451,7 @@ let pressedKey = "";
 const isPending = (job) => pendingPass.has(keyOf(job)) || pendingNow.has(keyOf(job));
 const PASS_OF_ACTION = { "start-job": "scrape", "start-verify": "verify" };
 const SETTLE_MS = 4000;          // when to first read what the machine says
-const CONFIRM_MS = 20000;        // and how long to wait for it to say the pass is going before calling it failed
+const CONFIRM_MS = 180000;       // and how long to wait for it to say the pass is going before calling it failed: 3 minutes, as the planner gives a start before it says "did not start" (20 seconds called starts that were only slow failed)
 
 /** The tag words for one pass of a job, or null when nothing is pending or failed for it. */
 function passOverride(job, pass) {
@@ -1576,7 +1579,8 @@ function drawActive() {
     // MBC-022. A job whose button was just pressed is listed here at once, first, as pending: before anything has been asked of the machine.
     const busy = jobs.filter((job) => job.machine === machine && (workOf(job) || isPending(job))).sort((a, b) => Number(isPending(b)) - Number(isPending(a)));
     for (const job of busy) {
-      const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + (workOf(job) || "pending"));
+      const quietNow = quietFor(job) > 0;
+      const li = element("li", "", machine + " | Job " + job.id + " | " + job.source + " | " + (quietNow ? "not reporting (says " + workOf(job) + ")" : workOf(job) || "pending"));
       li.dataset.machine = machine;
       li.dataset.work = workOf(job) || "pending";
       if (isPending(job)) {
@@ -1827,6 +1831,7 @@ const DOING_PHASE = { 1: "Committing", 2: "Downloading", 3: "Ingesting" };
  * planner (a phase that is moving), or nothing.   (ETK-MBC-004)
  */
 function doingOf(job) {
+  if (quietFor(job) > 0) return ["No update", "blocked"];      // MBC-028: says running, has said nothing for a long time: not shown as at work
   const work = workOf(job);
   if (work === "waiting for a captcha") return ["Captcha", "blocked"];
   if (work === "scraping") return ["Scraping", "scraping"];
@@ -2034,7 +2039,12 @@ async function send(job, action, split) {
       throw new Error("The " + what + " did not reach " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + ": sent " + sent + ", failed " + failed + ". It was not sent another way.");
     }
     const inParts = action === "start-verify" && split > 1 ? " in " + split + " parts" : "";
-    say("act-said", said + inParts + " was sent to " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + " by push; " + (toPlanner ? "its progress follows in More." : "the job's status follows below."), "ok");
+    // MBC-028. The settings that went with it, from this phone's switches, as the request was built.
+    const withText = [
+      ...((action === "start-job" || action === "start-verify") && exclude208() && !inIdaho(job) ? ["(208) numbers left out"] : []),
+      ...(action === "start-verify" && verifyNoWebsite() ? ["only businesses without a website"] : []),
+    ];
+    say("act-said", said + inParts + " was sent to " + (toPlanner ? "the planner's computer" : job.machine + "'s device") + " by push" + (withText.length ? " (" + withText.join(", ") + ")" : "") + "; " + (toPlanner ? "its progress follows in More." : "the job's status follows below."), "ok");
     if (!pass) window.setTimeout(() => void (toPlanner ? loadProgress() : load()), 4000);
   } catch (error) {
     say("act-said", "The " + what + " could not be sent: " + error.message, "bad");
@@ -2098,13 +2108,27 @@ async function confirmPass(key, pass, since) {
     }
     if (Date.now() - since > CONFIRM_MS) {
       pendingPass.delete(key);
-      failedPass.set(key, { pass, why: "The machine did not take it within " + CONFIRM_MS / 1000 + " seconds." });
-      say("act-said", "The machine did not take the " + (pass === "scrape" ? "start" : "verify") + " within " + CONFIRM_MS / 1000 + " seconds.", "bad");
+      const why = "The machine had not taken it after " + CONFIRM_MS / 60000 + " minutes. It may still be starting: press Refresh to check.";
+      failedPass.set(key, { pass, why });
+      say("act-said", "The " + (pass === "scrape" ? "start" : "verify") + " was sent, but " + why.charAt(0).toLowerCase() + why.slice(1), "bad");
       draw();
       return;
     }
-    await pause(3000);
+    await pause(Date.now() - since < 30000 ? 3000 : 6000);      // every few seconds at first, then less often: it can be a few minutes
   }
+}
+
+/**
+ * MBC-028. A "Failed" that was said too early is taken back once the job shows that pass going after all (a slow machine, a late report): the badge, the line
+ * at the top and the card then tell what is true, instead of staying Failed until the next press.
+ */
+function clearRecovered() {
+  let cleared = false;
+  for (const [key, failed] of [...failedPass]) {
+    const job = jobs.find((one) => keyOf(one) === key);
+    if (job && failed.pass && (failed.pass === "scrape" ? workOf(job) === "scraping" : isVerifying(job))) { failedPass.delete(key); cleared = true; }
+  }
+  if (cleared) say("act-said", "It started after all: the machine took it.", "ok");
 }
 
 /** One change to a job: said while it goes, then the list is read again. */
@@ -4509,7 +4533,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.37";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.38";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

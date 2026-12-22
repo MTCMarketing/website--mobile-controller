@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v33";  // bumped for SPT-207: shared flags, and a verify that its note says runs
+const CACHE = "mobile-controller-shell-v34";  // bumped for MBC-028: fewer false failures, a silent job is not shown as working, what was sent is said
 const APP_SHELL = [
   "./",
   "./index.html",
