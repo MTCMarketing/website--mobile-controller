@@ -54,6 +54,20 @@
     };
   }
 
+  /**
+   * The time to date a write with. The project keeps a document only if its updated_at is NEWER than the stored one (the newest write wins), and answers success either way,
+   * so a write dated by a phone clock that is a little behind is thrown away without a word. This is never earlier than a moment after what is stored.
+   */
+  function stampAfter(storedMs, now) {
+    const at = now === undefined ? Date.now() : now;
+    return Math.max(at, (Number.isFinite(storedMs) ? storedMs : 0) + 1);
+  }
+
+  /** Whether the project's answer to a put says the document was written (not "ignored"). */
+  function wasWritten(body) {
+    return !!body && typeof body === "object" && Number(body.written) >= 1;
+  }
+
   /** The titles with the job flagged or not. Never changes the list it is given. */
   function withFlag(titles, job, on) {
     const title = titleOf(job);
@@ -81,6 +95,18 @@
   const verifyGoingNow = (job) => !!job && job.status === "running" && noteSaysVerifyGoing(job.note);
   /** The note says the verify goes, and no status written since says it was stopped (for Break verify). */
   const verifyNoteGoing = (job) => !!job && noteSaysVerifyGoing(job.note) && !STOPPED.has(job.status);
+
+  /**
+   * SPT-207. Which verify button a job gets, as the planner's Jobs screen decides it (mayBreakVerify / canVerify): Break verify whenever anything says its
+   * verify may be going (its status, or its note, whatever the job's own status is), else Verify when one can start, else none. The phone offered Verify for
+   * a job whose note said its verify was running, and sent a second start-verify to a machine that was already verifying it.
+   * @param tests { isVerifying(job), canVerify(job) } -- the phone's own reading of the job's status
+   */
+  function verifyAction(job, tests) {
+    if (tests.isVerifying(job) || verifyNoteGoing(job)) return "break";
+    if (tests.canVerify(job)) return "verify";
+    return null;
+  }
 
   /** The flagged keys with the job's key added, or taken away if it was there. Never changes the list it is given. */
   function toggled(list, job) {
@@ -129,7 +155,7 @@
 
   return {
     keyOf, toggled, ordered, views, campaigns, inCampaign, NONE,
-    FLAGGED_KEY, titleOf, cleanTitles, flagsOfRow, flagsDoc, withFlag, titlesOfOldKeys,
-    noteSaysVerifyGoing, verifyGoingNow, verifyNoteGoing,
+    FLAGGED_KEY, titleOf, cleanTitles, flagsOfRow, flagsDoc, withFlag, titlesOfOldKeys, stampAfter, wasWritten,
+    noteSaysVerifyGoing, verifyGoingNow, verifyNoteGoing, verifyAction,
   };
 });

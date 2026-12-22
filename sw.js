@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v34";  // bumped for MBC-028: fewer false failures, a silent job is not shown as working, what was sent is said
+const CACHE = "mobile-controller-shell-v35";  // bumped for MBC-029: the Reduced bar, a verify of nothing, and the Flag button that works
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./keystorage.js",
   "./keystorage-ui.js",
   "./jobviews.js",
+  "./jobsteps.js",
   "./contacts.js",
   "./callbacks.js",
   "./callbacks-ui.js",

@@ -244,6 +244,10 @@
   .mini-meter .bar { height: 6px; }
   .mini-meter[data-kind="verified"] .bar i { background: var(--verified); }
   .mini-meter .figure { font-variant-numeric: tabular-nums; }
+  /* MBC-029. The reduce is neutral, between the blue scrape and the green verify; three small bars share the line; a bar of nothing is faint and full. */
+  .meter[data-kind="reduced"] .bar i, .mini-meter[data-kind="reduced"] .bar i { background: var(--muted); }
+  .job-head .mini[data-count="3"] { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .meter.none .bar i, .mini-meter.none .bar i { opacity: .35; }
   .job-body { padding: 4px 14px 14px; border-top: 1px solid var(--line); }
   li.job[data-open="false"] .job-body { display: none; }
   .job-body .job-top { margin-top: 10px; }
@@ -805,6 +809,7 @@
 <script src="keystorage.js"></script>
 <script src="keystorage-ui.js"></script>
 <script src="jobviews.js"></script>
+<script src="jobsteps.js"></script>
 <script src="contacts.js"></script>
 <script src="callbacks.js"></script>
 <script src="callbacks-ui.js"></script>
@@ -1298,7 +1303,8 @@ function verifyCounts(note) {
 function verifiedMeter(job) {
   const counts = verifyCounts(job.note);
   if (counts && counts.filtered) {
-    return { value: counts.filtered, unit: "businesses", by: "filtered businesses" + (counts.considered !== null ? " · " + counts.filtered.done + " of " + counts.considered + " kept" : "") };
+    const nothing = counts.filtered.total === 0;
+    return { value: counts.filtered, unit: "businesses", by: nothing ? "nothing to verify: no business was left after the filter" : "filtered businesses" + (counts.considered !== null ? " · " + counts.filtered.done + " of " + counts.considered + " kept" : "") };
   }
   if (counts && counts.processed) return { value: counts.processed, unit: "businesses", by: "all businesses" };
   return { value: job.verified, unit: "queries", by: "" };
@@ -1399,6 +1405,7 @@ async function load() {
     void loadProgress();
     void loadStates();
     void loadFlags();
+    void loadSteps();
     clearRecovered();
     // MBC-028. A job that says running but has sent nothing for QUIET_MS or more is not counted as running: it is told apart, so a count never says a dead scraper is working.
     const running = jobs.filter((job) => job.status === "running" && quietFor(job) === 0).length;
@@ -1423,14 +1430,46 @@ function meter(kind, label, value, subject, unit = "queries") {
   const row = element("div", "meter");
   row.dataset.kind = kind;
   row.append(element("b", "", label));
+  // MBC-029. Of nothing, nothing is left to do: "0/0" is not 0% done. It reads "none" on a faint full bar, so it is never both done and not done.
+  const none = !!value && value.total === 0;
+  row.classList.toggle("none", none);
   const bar = element("div", "bar");
   bar.setAttribute("role", "img");
-  bar.setAttribute("aria-label", label + " " + (value ? value.done + " of " + value.total + " " + unit : "not known") + " for " + subject);
+  bar.setAttribute("aria-label", label + " " + (none ? "none, there was nothing to do" : value ? value.done + " of " + value.total + " " + unit : "not known") + " for " + subject);
   const fill = element("i");
-  fill.style.width = (value ? value.percent : 0) + "%";
+  fill.style.width = (none ? 100 : value ? value.percent : 0) + "%";
   bar.append(fill);
-  row.append(bar, element("span", "figure", value ? value.done + "/" + value.total + " · " + value.percent + "%" : "—"));
+  row.append(bar, element("span", "figure", none ? "0/0 · none" : value ? value.done + "/" + value.total + " · " + value.percent + "%" : "—"));
   return row;
+}
+
+/** A job's bars in its card: scraped, the reduce when it has one, verified; and a line for anything that does not add up. (MBC-029) */
+function appendMeters(li, job, subject) {
+  const S = window.MCJobSteps;
+  const verified = verifiedMeter(job);
+  li.append(meter("scraped", "Scraped", job.scraped, subject));
+  const reduce = S.reduceView(S.reduceOf(steps, job), job.note);
+  if (reduce) {
+    li.append(meter("reduced", "Reduced", reduce.value, subject, "businesses"));
+    if (reduce.said) li.append(element("p", "meter-by", reduce.said));
+    if (reduce.problem) li.append(element("p", "job-line warn", reduce.problem));
+  }
+  li.append(meter("verified", "Verified", verified.value, subject, verified.unit));
+  if (verified.by) li.append(element("p", "meter-by", verified.by));
+  // the machine said complete, and the bar says some were not done: both are shown, and the difference is said
+  if (job.status === "complete" && job.scraped && job.scraped.total > 0 && job.scraped.done < job.scraped.total) {
+    li.append(element("p", "job-line warn", "Marked complete, but " + (job.scraped.total - job.scraped.done) + " of " + job.scraped.total + (job.scraped.total - job.scraped.done === 1 ? " query was" : " queries were") + " not scraped."));
+  }
+}
+
+/** The reduce steps the machines have reported (job_step_progress). A project without the table just has none: the note still says what the reduce came to. */
+let steps = [];
+async function loadSteps() {
+  if (!state.token) return;
+  try {
+    steps = window.MCJobSteps.parseRows(await rest("GET", "/job_step_progress?select=*&order=updated_at.desc&limit=2000"));
+    draw();
+  } catch { /* the table may not be there */ }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1499,17 +1538,31 @@ function roughly(ms) {
 let sharedFlags = [];
 const flaggedKeys = () => sharedFlags;
 const isFlagged = (job) => sharedFlags.includes(window.MCJobViews.titleOf(job));
-async function saveFlags(titles) {
+/** The newest copy of the shared flags, and when it was saved. */
+async function readFlagsRow() {
+  const response = await api("/rest/v1/planner_docs?select=data,deleted,updated_at&collection=eq.setting&id=eq." + encodeURIComponent(window.MCJobViews.FLAGGED_KEY), { method: "GET" });
+  if (!response.ok) throw new Error("The shared flags could not be read (" + response.status + ").");
+  const rows = await response.json();
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return { titles: window.MCJobViews.flagsOfRow(row), stamp: row && row.updated_at ? Date.parse(row.updated_at) || 0 : 0 };
+}
+/**
+ * Saves the flags. `change` is the new list, or a function from the newest saved list to the new one (so a flag made on the desktop a moment ago is not undone). The write is dated
+ * after what is saved, because the project keeps only a newer one and says ok either way; and it is checked that it was kept.
+ */
+async function saveFlags(change) {
+  const JV = window.MCJobViews;
+  const fresh = await readFlagsRow();
+  const titles = typeof change === "function" ? change(fresh.titles) : change;
   const response = await api("/functions/v1/store", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "put", docs: [window.MCJobViews.flagsDoc(titles)] }),
+    body: JSON.stringify({ action: "put", docs: [JV.flagsDoc(titles, JV.stampAfter(fresh.stamp))] }),
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error((body && (body.error || body.message)) || ("The project answered " + response.status + "."));
-  }
-  sharedFlags = window.MCJobViews.cleanTitles(titles);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((body && (body.error || body.message)) || ("The project answered " + response.status + "."));
+  if (!JV.wasWritten(body)) throw new Error("The project did not keep the change (a newer one was already saved). Press the button again.");
+  sharedFlags = JV.cleanTitles(titles);
 }
 async function loadFlags() {
   if (!state.token) return;
@@ -1520,7 +1573,7 @@ async function loadFlags() {
     sharedFlags = window.MCJobViews.flagsOfRow(Array.isArray(rows) ? rows[0] : null);
     const old = window.MCJobViews.titlesOfOldKeys(state.flagged, jobs);
     if (old.length > 0) {
-      await saveFlags([...sharedFlags, ...old]);
+      await saveFlags((fresh) => window.MCJobViews.cleanTitles([...fresh, ...old]));
       state = { ...state, flagged: [] };
       write(state);
     }
@@ -1529,16 +1582,25 @@ async function loadFlags() {
     /* not read now: the flags shown stay as they were, and the next read tries again */
   }
 }
+const flagging = new Set();      // job keys whose flag is being saved: their button spins and is off
+let flagNote = null;             // { key, text }: what went wrong, shown on the card the button is on (the line at the top may be out of sight)
 async function toggleFlag(job) {
+  const key = keyOf(job);
+  if (flagging.has(key)) return;
   const now = !isFlagged(job);
+  flagging.add(key);
+  flagNote = null;
+  draw();                                   // at once: the button spins, before anything is asked of the project
   try {
-    await saveFlags(window.MCJobViews.withFlag(sharedFlags, job, now));
+    await saveFlags((titles) => window.MCJobViews.withFlag(titles, job, now));
+    say("act-said", now ? "Job " + job.id + " is flagged and out of the list. Press Flagged to see it." : "Job " + job.id + " is back in the list.");
   } catch (error) {
-    say("act-said", "Job " + job.id + " could not be " + (now ? "flagged" : "unflagged") + ": " + error.message, "bad");
-    return;
+    flagNote = { key, text: "Job " + job.id + " could not be " + (now ? "flagged" : "unflagged") + ": " + error.message };
+    say("act-said", flagNote.text, "bad");
+  } finally {
+    flagging.delete(key);
+    draw();
   }
-  say("act-said", now ? "Job " + job.id + " is flagged and out of the list. Press Flagged to see it." : "Job " + job.id + " is back in the list.");
-  draw();
 }
 
 /** How long a running job has said nothing, when that is long enough to flag it (the orange "no update for ..." and the Flagged button); otherwise 0. */
@@ -1711,9 +1773,7 @@ function drawJobs() {
     if (closedByError) li.append(element("p", "job-line warn", "Left open: closed by error?"));
     if (job.note) li.append(element("p", "job-line warn", job.note));
 
-    const verified = verifiedMeter(job);
-    li.append(meter("scraped", "Scraped", job.scraped, subject), meter("verified", "Verified", verified.value, subject, verified.unit));
-    if (verified.by) li.append(element("p", "meter-by", verified.by));
+    appendMeters(li, job, subject);
     if (job.updated && when(job.updated)) li.append(element("p", "job-line", "Updated " + when(job.updated)));
     appendIngestLines(li, job);
 
@@ -1759,9 +1819,11 @@ function drawJobs() {
       if (canRefreshScrape(job)) {
         acts.append(button("Refresh scrape", "flat", () => void send(job, "refresh-job"), "Refresh scrape of " + subject));
       }
-      if (isVerifying(job)) {
+      // SPT-207: the same choice as the planner's Jobs screen (jobviews.js verifyAction): never Verify while anything says the verify is going
+      const verifyKind = window.MCJobViews.verifyAction(job, { isVerifying, canVerify });
+      if (verifyKind === "break") {
         acts.append(button("Break verify", "flat", () => void send(job, "break-verify"), "Break verify of " + subject));
-      } else if (canVerify(job)) {
+      } else if (verifyKind === "verify") {
         // a verify can run in parts at once (SPT-071); the choice is kept on this phone, and 1 part sends no split
         const parts = element("select", "parts");
         parts.setAttribute("aria-label", "Verify " + subject + " in how many parts at once");
@@ -1796,7 +1858,9 @@ function drawJobs() {
       if (busyJob) { arch.disabled = true; arch.title = "Break it first"; }
       acts.append(arch);
       // MBC-025: out of the main flow into Flagged (kept on this phone, so it works while the job runs too)
-      acts.append(button(isFlagged(job) ? "Unflag" : "Flag", "flat", () => toggleFlag(job), (isFlagged(job) ? "Unflag " : "Flag ") + subject));
+      const flagButton = button(isFlagged(job) ? "Unflag" : "Flag", "flat", () => void toggleFlag(job), (isFlagged(job) ? "Unflag " : "Flag ") + subject);
+      if (flagging.has(keyOf(job))) { flagButton.classList.add("spinning"); flagButton.disabled = true; flagButton.setAttribute("aria-busy", "true"); }
+      acts.append(flagButton);
       // SPT-080: a job that has not started can go to another machine
       const machines = [...new Set(jobs.map((j) => j.machine))].sort();
       if (canMove(job) && machines.length > 1) {
@@ -1818,6 +1882,7 @@ function drawJobs() {
       // MBC-006. Nothing more can be pressed on a job while a press is waiting to be taken.
       if (pendingPass.has(keyOf(job))) for (const control of acts.querySelectorAll("button, select")) control.disabled = true;
       if (acts.childNodes.length > 0) li.append(acts);
+      if (flagNote && flagNote.key === keyOf(job)) li.append(element("p", "job-line warn", flagNote.text));
       li.append(more(job, subject));
     }
     list.append(row);
@@ -1872,7 +1937,11 @@ function jobHead(job, row) {
   );
 
   const mini = element("span", "mini");
-  mini.append(miniMeter("scraped", "Scrape", job.scraped), miniMeter("verified", "Verify", verifiedMeter(job).value));
+  const reduced = window.MCJobSteps.reduceView(window.MCJobSteps.reduceOf(steps, job), job.note);
+  mini.append(miniMeter("scraped", "Scrape", job.scraped));
+  if (reduced) mini.append(miniMeter("reduced", "Reduce", reduced.value));
+  mini.append(miniMeter("verified", "Verify", verifiedMeter(job).value));
+  mini.dataset.count = String(reduced ? 3 : 2);
   head.append(line, element("span", "src", job.source), mini);
 
   head.addEventListener("click", () => {
@@ -1890,10 +1959,12 @@ function miniMeter(kind, label, value) {
   one.dataset.kind = kind;
   const bar = element("span", "bar");
   bar.setAttribute("aria-hidden", "true");
+  const none = !!value && value.total === 0;
+  one.classList.toggle("none", none);
   const fill = element("i");
-  fill.style.width = (value ? value.percent : 0) + "%";
+  fill.style.width = (none ? 100 : value ? value.percent : 0) + "%";
   bar.append(fill);
-  one.append(element("span", "", label), bar, element("span", "figure", value ? value.percent + "%" : "—"));
+  one.append(element("span", "", label), bar, element("span", "figure", none ? "none" : value ? value.percent + "%" : "—"));
   return one;
 }
 
@@ -2100,7 +2171,8 @@ async function confirmPass(key, pass, since) {
   while (pendingPass.get(key) === pass) {
     await load();
     const job = jobs.find((one) => keyOf(one) === key);
-    const going = !!job && (pass === "scrape" ? workOf(job) === "scraping" : isVerifying(job));
+    // SPT-207: a verify whose note says it runs or is preparing counts as taken, as on the planner (it was called Failed after 20 seconds)
+    const going = !!job && (pass === "scrape" ? workOf(job) === "scraping" : isVerifying(job) || window.MCJobViews.verifyNoteGoing(job));
     if (going) {
       pendingPass.delete(key);
       draw();
@@ -2420,8 +2492,7 @@ function drawArchived() {
     if (campaign) li.append(element("p", "job-campaign", campaign));
     li.append(element("p", "job-src", job.source));
     if (job.note) li.append(element("p", "job-line warn", job.note));
-    const verified = verifiedMeter(job);
-    li.append(meter("scraped", "Scraped", job.scraped, subject), meter("verified", "Verified", verified.value, subject, verified.unit));
+    appendMeters(li, job, subject);
     if (verified.by) li.append(element("p", "meter-by", verified.by));
     appendIngestLines(li, job);
     if (when(job.at)) li.append(element("p", "job-line", "Archived " + when(job.at)));
@@ -4533,7 +4604,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.38";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.39";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
