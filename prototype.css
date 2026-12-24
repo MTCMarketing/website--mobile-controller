@@ -106,3 +106,8 @@
 #prototype .pi-sheet input, #prototype .pi-sheet textarea { -webkit-user-select: text; user-select: text; }
 #prototype img { -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; pointer-events: none; }
 #prototype button.pi-cell img { pointer-events: none; }
+
+/* MBC-29 (Nate: "the footer should lock, the black background should lock, but the image itself should be free"). Everything in the full-screen viewer takes touches itself and nothing
+   behind it moves; the picture alone follows the fingers, clipped to its own box so it never covers the bars. */
+#prototype .pi-vstage { overflow: hidden; touch-action: none; }
+#prototype img.pi-vimg { transform-origin: 50% 50%; will-change: transform; max-width: 100%; max-height: 100%; }

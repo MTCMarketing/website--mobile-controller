@@ -66,6 +66,7 @@
   let urls = [];                    // object URLs made for what is drawn, let go of when it is drawn again
   let ui = null;                    // the parts of the Images screen
   let viewUrl = "";                 // the viewer's picture
+  let viewZoom = { s: 1, x: 0, y: 0 };   // how the viewer's picture is zoomed and moved (kept while the viewer is redrawn)
   let overlay = null;               // the viewer or the crop editor
 
   const url = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
@@ -342,10 +343,61 @@
     state.confirm = "";
     state.said = "";
     if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = ""; }
+    viewZoom = { s: 1, x: 0, y: 0 };
     const one = itemOf(id);
     if (!one) return;
     viewUrl = URL.createObjectURL(one.blob);
     drawViewer();
+  }
+
+  /**
+   * The picture alone is free (Nate: "the footer should lock, the black background should lock, but the image itself should be free"): two fingers zoom it, one finger moves it,
+   * a double tap zooms in and back. It is clipped to its own box, so it never covers the bars; the bars and the background take no gesture. Let go, and it settles into its place.
+   */
+  function attachZoom(stage, img) {
+    const pointers = new Map();
+    let before = null, tap = null, lastTap = null;
+    const sizes = () => ({ box: { w: stage.clientWidth || 1, h: stage.clientHeight || 1 }, img: { w: img.offsetWidth || 1, h: img.offsetHeight || 1 } });
+    const centre = (e) => { const r = stage.getBoundingClientRect(); return { x: e.clientX - (r.left + r.width / 2), y: e.clientY - (r.top + r.height / 2) }; };
+    const pair = () => { const [a, b] = [...pointers.values()]; return { a: { ...a }, b: { ...b } }; };
+    const paint = (animate) => { img.style.transition = animate ? "transform .2s ease-out" : "none"; img.style.transform = "translate(" + viewZoom.x + "px," + viewZoom.y + "px) scale(" + viewZoom.s + ")"; };
+    const settle = () => { const z = sizes(); viewZoom = X.settleView(viewZoom, z.box, z.img); paint(true); };
+    paint(false);
+    stage.addEventListener("pointerdown", (e) => {
+      pointers.set(e.pointerId, centre(e));
+      if (stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch { /* not capturable */ } }
+      tap = pointers.size === 1 ? { t: Date.now(), moved: 0, ...centre(e) } : null;
+      before = pointers.size === 2 ? pair() : null;
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      const now = centre(e), prev = pointers.get(e.pointerId);
+      pointers.set(e.pointerId, now);
+      if (pointers.size === 2 && before) { const cur = pair(); viewZoom = X.pinchView(viewZoom, before, cur); before = cur; paint(false); }
+      else if (pointers.size === 1) {
+        viewZoom = { s: viewZoom.s, x: viewZoom.x + now.x - prev.x, y: viewZoom.y + now.y - prev.y };
+        if (tap) tap.moved += Math.abs(now.x - prev.x) + Math.abs(now.y - prev.y);
+        paint(false);
+      }
+    });
+    const lift = (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size > 0) { before = pointers.size === 2 ? pair() : null; return; }
+      const quick = tap && tap.moved < 10 && Date.now() - tap.t < 300;
+      if (quick && lastTap && Date.now() - lastTap.t < 320 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40) {
+        const z = sizes();
+        viewZoom = X.doubleTapView(viewZoom, tap, z.box, z.img);
+        paint(true);
+        lastTap = null; tap = null; before = null;
+        return;
+      }
+      lastTap = quick ? tap : null;
+      tap = null; before = null;
+      settle();
+    };
+    stage.addEventListener("pointerup", lift);
+    stage.addEventListener("pointercancel", lift);
   }
 
   function drawViewer() {
@@ -366,6 +418,7 @@
     img.draggable = false;
     img.src = viewUrl;
     stage.append(img);
+    attachZoom(stage, img);
     const meta = el("p", "pi-vmeta", one.width + " × " + one.height + " · " + L.humanSize(one.size) + (one.copyOf ? " · a copy" : "") + (one.tags.length ? " · " + one.tags.join(", ") : ""));
 
     const said = el("p", "pi-vsaid", state.said);

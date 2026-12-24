@@ -96,5 +96,41 @@
     return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
   }
 
-  return { ASPECTS, MIN, fitRect, fullRect, withAspect, moveRect, resizeRect, toImageRect, scaledSize };
+  /* ── a picture free inside its box (the viewer) ──────────────────────────
+   * A view is { s, x, y }: the picture scaled by s about the middle of its box, then moved by x, y screen pixels. Points are measured from the box's middle. While fingers are
+   * down the picture follows them with only loose limits (it can be made smaller or pulled aside); when they lift it settles back into place, as the iPhone's Photos does.
+   */
+  const ZOOM = { min: 1, max: 6, softMin: 0.4, softMax: 8, double: 2.5 };
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  /** The view put back where it may rest: not smaller than fits, not larger than ZOOM.max, and no further aside than the edge of the picture. */
+  function settleView(view, box, img) {
+    const s = clamp(view.s, ZOOM.min, ZOOM.max);
+    const maxX = Math.max(0, (img.w * s - box.w) / 2), maxY = Math.max(0, (img.h * s - box.h) / 2);
+    return { s, x: clamp(view.x, -maxX, maxX) || 0, y: clamp(view.y, -maxY, maxY) || 0 };      // (|| 0: never a negative zero)
+  }
+
+  /** The view scaled by `factor`, the point p staying exactly where it is under the finger (loose limits). */
+  function zoomAbout(view, factor, p) {
+    const s = clamp(view.s * factor, ZOOM.softMin, ZOOM.softMax);
+    const k = s / view.s;
+    return { s, x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k };
+  }
+
+  /** Two fingers moved from `before` { a, b } to `now` { a, b }: the picture is scaled by how the gap changed and moved with the middle of the two. */
+  function pinchView(view, before, now) {
+    const d0 = dist(before.a, before.b), d1 = dist(now.a, now.b);
+    const m0 = mid(before.a, before.b), m1 = mid(now.a, now.b);
+    const zoomed = zoomAbout(view, d0 > 0 ? d1 / d0 : 1, m0);
+    return { s: zoomed.s, x: zoomed.x + (m1.x - m0.x), y: zoomed.y + (m1.y - m0.y) };
+  }
+
+  /** A double tap at p: back to fitting if it is zoomed in, otherwise in to 2.5 times on that point. */
+  function doubleTapView(view, p, box, img) {
+    if (view.s > 1.05) return { s: 1, x: 0, y: 0 };
+    return settleView(zoomAbout(view, ZOOM.double, p), box, img);
+  }
+
+  return { ASPECTS, MIN, ZOOM, fitRect, fullRect, withAspect, moveRect, resizeRect, toImageRect, scaledSize, settleView, zoomAbout, pinchView, doubleTapView };
 });

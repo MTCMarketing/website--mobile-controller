@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v40";  // bumped: the page cannot be pinched, double-tapped or dragged to another size
+const CACHE = "mobile-controller-shell-v41";  // bumped: in the viewer the picture is free, the bars and background are locked
 const APP_SHELL = [
   "./",
   "./index.html",
