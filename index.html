@@ -528,6 +528,7 @@
   .tracker-form .said { margin: 8px 0 0; }
 </style>
 <link rel="stylesheet" href="prototype.css">
+<link rel="stylesheet" href="financials.css">
 </head>
 <body data-session="loading">
 <main>
@@ -552,6 +553,8 @@
       <button class="flat" type="button" data-go="jobs">Scraper</button>
       <!-- MBC-027. Missed calls and messages, from the dialer and from Google Voice. -->
       <button class="flat" type="button" data-go="contacts">Contacts <span class="count hidden" id="unseen-contacts">0</span></button>
+      <!-- MBC-030. Stripe's subscribers and recurring revenue, read with a key from the Key Manager. -->
+      <button class="flat" type="button" data-go="financials">Financials</button>
       <!-- GMG-008. Shown only when the Goal Manager's "Share with mobile controller" is on. -->
       <!-- GMG-012. Trackers and tasks are one screen, so they are one way in. -->
       <button class="flat hidden" type="button" data-go="trackers" id="nav-trackers">Trackers &amp; tasks</button>
@@ -779,6 +782,11 @@
   <!-- MBC-019. Callbacks, read from Todoist with the key TODOIST_API_KEY in the Key Manager: a week bar, a month with dotted days, and the day's list (callbacks.js, callbacks-ui.js). -->
   <!-- MBC-027. Contacts: a bucket for missed calls and messages (the dialer's and Google Voice's). Each is a notification with a contact tag (contacts.js). -->
   <!-- MBC-29. Prototype: things being tried. The first is Images: crop, upload and search pictures (imagelib.js, cropmath.js, prototype-ui.js). -->
+  <!-- MBC-030. Financials: active subscribers, new subscribers and MRR from Stripe, read-only (financials.js, financials-ui.js). -->
+  <section class="card hidden" id="financials">
+    <div id="financials-box"></div>
+  </section>
+
   <section class="card hidden" id="prototype">
     <div id="prototype-box"></div>
   </section>
@@ -819,6 +827,8 @@
 <script src="jobviews.js"></script>
 <script src="jobsteps.js"></script>
 <script src="contacts.js"></script>
+<script src="financials.js"></script>
+<script src="financials-ui.js"></script>
 <script src="imagelib.js"></script>
 <script src="cropmath.js"></script>
 <script src="prototype-ui.js"></script>
@@ -968,7 +978,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks", "contacts", "prototype"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks", "contacts", "prototype", "financials"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -1091,7 +1101,7 @@ document.addEventListener("click", (event) => { if (!$("nav").contains(event.tar
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeNav(); });
 
 /** Where each screen's back goes: one up, not "wherever I was". */
-const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard", contacts: "dashboard", prototype: "dashboard" };
+const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard", contacts: "dashboard", prototype: "dashboard", financials: "dashboard" };
 
 function go(next) {
   // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
@@ -1108,6 +1118,7 @@ function go(next) {
   else if (next === "callbacks") window.MBCCallbacks.open();
   else if (next === "contacts") { contactKey = "all"; drawContacts(); void loadAlerts(); }
   else if (next === "prototype") window.MBCPrototype.open();
+  else if (next === "financials") window.MBCFinancials.open();
   else if (next === "trackers") {
     formOpen = null;
     showTrackerTab(trackerTab);
@@ -4618,7 +4629,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.41";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.42";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

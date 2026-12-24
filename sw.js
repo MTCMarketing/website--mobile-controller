@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v37";  // bumped for MBC-29: Prototype -> Images
+const CACHE = "mobile-controller-shell-v38";  // bumped for MBC-030: Financials
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,9 @@ const APP_SHELL = [
   "./jobviews.js",
   "./jobsteps.js",
   "./contacts.js",
+  "./financials.js",
+  "./financials-ui.js",
+  "./financials.css",
   "./imagelib.js",
   "./cropmath.js",
   "./prototype-ui.js",
