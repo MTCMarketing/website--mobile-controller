@@ -2653,7 +2653,9 @@ async function loadAlerts() {
     alerts = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=100")) || [];
     // MBC-027. The contacts are read on their own, so a run of job notifications cannot push them out of the newest hundred.
     try {
-      const found = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=200&tag=in.(" + window.MCContacts.tags().join(",") + ")")) || [];
+      let found;
+      try { found = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=200&" + window.MCContacts.queryFilter())) || []; }
+      catch { found = (await rest("GET", "/notifications?select=*&order=created_at.desc&limit=200&tag=in.(" + window.MCContacts.tags().join(",") + ")")) || []; }      // the five known tags, if the wider question is refused
       const have = new Set(alerts.map((one) => one.id));
       alerts = alerts.concat(found.filter((one) => !have.has(one.id)));
     } catch { /* the main list still stands */ }
@@ -4604,7 +4606,7 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.39";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.40";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

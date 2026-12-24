@@ -10,6 +10,7 @@
  *    gv-missed-call       a Google Voice call that was missed
  *    gv-sms               a Google Voice SMS
  *    message              a message from the messages component of the mockup (later)
+ *    contact-<anything>   a kind somebody defined later (a rule in the email intake Worker, say): shown as its own filter, named from the tag
  * ======================================================================== */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -29,7 +30,21 @@
 
   const byTag = new Map(KINDS.map((kind) => [kind.tag, kind]));
   const tags = () => KINDS.map((kind) => kind.tag);
-  const kindOf = (row) => (row && typeof row.tag === "string" ? byTag.get(row.tag) || null : null);
+  const DYNAMIC = /^contact-[a-z0-9][a-z0-9-]{0,39}$/;
+
+  /** The kind of a notification: one of the five, or one defined later by a "contact-" tag, or null when it is not a contact. */
+  function kindOf(row) {
+    if (!row || typeof row.tag !== "string") return null;
+    const known = byTag.get(row.tag);
+    if (known) return known;
+    if (!DYNAMIC.test(row.tag)) return null;
+    const words = row.tag.slice("contact-".length).replace(/-/g, " ");
+    const label = words.charAt(0).toUpperCase() + words.slice(1);
+    return { tag: row.tag, label, source: typeof row.source === "string" ? row.source : "", type: "message", short: label, color: "#6d4bd8", dynamic: true };
+  }
+
+  /** The PostgREST filter for the contacts' notifications: the five tags, and any that start with "contact-". */
+  const queryFilter = () => "or=(tag.in.(" + tags().join(",") + "),tag.like.contact-*)";
   const isContact = (row) => kindOf(row) !== null;
   const newestFirst = (a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0);
 
@@ -45,9 +60,11 @@
   function counts(rows) {
     const live = contactsOf(rows).filter((row) => !row.archived_at);
     const per = {};
-    for (const kind of KINDS) {
-      const mine = live.filter((row) => row.tag === kind.tag);
-      per[kind.tag] = { all: mine.length, unread: mine.filter((row) => !row.seen_at).length };
+    for (const kind of KINDS) per[kind.tag] = { all: 0, unread: 0 };
+    for (const row of live) {
+      const at = per[row.tag] || (per[row.tag] = { all: 0, unread: 0 });
+      at.all += 1;
+      if (!row.seen_at) at.unread += 1;
     }
     return { all: live.length, unread: live.filter((row) => !row.seen_at).length, per };
   }
@@ -55,9 +72,11 @@
   /** The filters to offer: All, the four main kinds, and Messages once one has arrived. */
   function filters(rows) {
     const c = counts(rows);
-    return [{ key: "all", label: "All", count: c.all, unread: c.unread }]
-      .concat(KINDS.filter((kind, at) => at < ALWAYS || c.per[kind.tag].all > 0).map((kind) => ({ key: kind.tag, label: kind.short, count: c.per[kind.tag].all, unread: c.per[kind.tag].unread })));
+    const known = KINDS.filter((kind, at) => at < ALWAYS || c.per[kind.tag].all > 0).map((kind) => ({ key: kind.tag, label: kind.short, count: c.per[kind.tag].all, unread: c.per[kind.tag].unread }));
+    const later = Object.keys(c.per).filter((tag) => !byTag.has(tag) && c.per[tag].all > 0).sort()
+      .map((tag) => ({ key: tag, label: kindOf({ tag }).short, count: c.per[tag].all, unread: c.per[tag].unread }));
+    return [{ key: "all", label: "All", count: c.all, unread: c.unread }].concat(known, later);
   }
 
-  return { KINDS, tags, kindOf, isContact, contactsOf, select, counts, filters };
+  return { KINDS, tags, kindOf, isContact, contactsOf, select, counts, filters, queryFilter };
 });

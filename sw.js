@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v35";  // bumped for MBC-029: the Reduced bar, a verify of nothing, and the Flag button that works
+const CACHE = "mobile-controller-shell-v36";  // bumped: Contacts shows any contact- tag (kinds defined later)
 const APP_SHELL = [
   "./",
   "./index.html",
