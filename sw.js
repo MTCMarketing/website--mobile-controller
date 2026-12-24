@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v36";  // bumped: Contacts shows any contact- tag (kinds defined later)
+const CACHE = "mobile-controller-shell-v37";  // bumped for MBC-29: Prototype -> Images
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,10 @@ const APP_SHELL = [
   "./jobviews.js",
   "./jobsteps.js",
   "./contacts.js",
+  "./imagelib.js",
+  "./cropmath.js",
+  "./prototype-ui.js",
+  "./prototype.css",
   "./callbacks.js",
   "./callbacks-ui.js",
   "./trusted-keys.json",
