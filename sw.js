@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v39";  // bumped: the crop editor's Done and its other words at full strength
+const CACHE = "mobile-controller-shell-v40";  // bumped: the page cannot be pinched, double-tapped or dragged to another size
 const APP_SHELL = [
   "./",
   "./index.html",

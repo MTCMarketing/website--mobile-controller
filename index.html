@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
 <title>Mobile Controller</title>
 <meta name="theme-color" content="#1d4ed8">
 <!-- ETK-092. On a home screen this opens without browser chrome; iOS
@@ -45,6 +45,10 @@
     }
   }
   * { box-sizing: border-box; }
+  /* MBC-29 (Nate: "I can drag the app image and make it smaller"). The page keeps its size: no double-tap zoom, no sideways drag, and a picture cannot be picked up and dragged away. */
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+  body { overflow-x: clip; }
+  img { -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
   body {
     margin: 0;
     min-height: 100vh;
@@ -4629,7 +4633,11 @@ $("push-on").addEventListener("click", async () => {
  *  The version is on screen so the update can be seen to take — if the
  *  number changes after pressing Update, it worked.
  * ------------------------------------------------------------------------- */
-var APP_VERSION = "2026.12.43";   // MBC-007/008/009/010/011 + the sealed sign-in
+/* MBC-29. iOS Safari ignores user-scalable=no (for accessibility), so the pinch is stopped where it starts: the gesture events, and two fingers moving on the page. */
+for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
+
+var APP_VERSION = "2026.12.44";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

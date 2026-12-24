@@ -196,6 +196,7 @@
       cell.dataset.selected = state.selected.has(one.id) ? "true" : "false";
       const img = el("img");
       img.alt = one.alt || one.name;
+      img.draggable = false;
       img.src = url(one.thumb);
       img.loading = "lazy";
       cell.append(img);
@@ -362,6 +363,7 @@
     const stage = el("div", "pi-vstage");
     const img = el("img", "pi-vimg");
     img.alt = one.alt || one.name;
+    img.draggable = false;
     img.src = viewUrl;
     stage.append(img);
     const meta = el("p", "pi-vmeta", one.width + " × " + one.height + " · " + L.humanSize(one.size) + (one.copyOf ? " · a copy" : "") + (one.tags.length ? " · " + one.tags.join(", ") : ""));

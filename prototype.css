@@ -98,3 +98,11 @@
 #prototype .pi-crop button.pi-text.pi-strong { color: #ffd60a; font-size: 17px; font-weight: 700; }
 #prototype .pi-crop .pi-tool { color: #fff; opacity: 1; }
 #prototype .pi-overlay button[disabled] { opacity: 1; }
+
+/* MBC-29 (Nate: "I can drag the app image and make it smaller"). The full-screen viewer and crop editor take every touch themselves, so nothing behind them scrolls, drags or resizes;
+   only the details sheet scrolls, up and down. A picture is not something to pick up: it cannot be dragged away or long-pressed into a copy. */
+#prototype .pi-overlay { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+#prototype .pi-sheet { touch-action: pan-y; overscroll-behavior: contain; -webkit-user-select: text; user-select: text; }
+#prototype .pi-sheet input, #prototype .pi-sheet textarea { -webkit-user-select: text; user-select: text; }
+#prototype img { -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; pointer-events: none; }
+#prototype button.pi-cell img { pointer-events: none; }
