@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v38";  // bumped for MBC-030: Financials
+const CACHE = "mobile-controller-shell-v39";  // bumped: the crop editor's Done and its other words at full strength
 const APP_SHELL = [
   "./",
   "./index.html",

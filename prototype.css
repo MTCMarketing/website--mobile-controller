@@ -91,3 +91,10 @@
 #prototype .pi-cbottom button.pi-chip { color: #fff; border-color: rgba(255, 255, 255, .35); }
 #prototype .pi-cbottom button.pi-chip[aria-pressed="true"] { color: #000; background: #ffd60a; border-color: #ffd60a; }
 #prototype .pi-cbottom .pi-tool { flex: none; min-width: 56px; }
+
+/* MBC-29 (Nate: "done should not be set to lower opacity"). In the crop editor every word is full strength on the black: white, and Done bold in the yellow of the chosen shape.
+   A button that is working is never faded: the global rule that dims a disabled button is turned off in the full-screen editors, and its spinner shows that it is busy instead. */
+#prototype .pi-crop button.pi-text { color: #fff; opacity: 1; }
+#prototype .pi-crop button.pi-text.pi-strong { color: #ffd60a; font-size: 17px; font-weight: 700; }
+#prototype .pi-crop .pi-tool { color: #fff; opacity: 1; }
+#prototype .pi-overlay button[disabled] { opacity: 1; }
