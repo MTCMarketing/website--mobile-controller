@@ -288,6 +288,7 @@
   .alert-body { flex: 1; min-width: 0; }
   .alert-title { font-weight: 600; overflow-wrap: anywhere; }
   li.alert[data-unseen="no"] .alert-title { font-weight: 400; color: var(--muted); }
+  .alert-sub { margin-top: 2px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
   .alert-foot { margin-top: 3px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   li.alert .alert-acts { flex: none; display: flex; align-items: center; gap: 6px; }
   li.alert .alert-acts button { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; }
@@ -831,6 +832,7 @@
 <script src="jobviews.js"></script>
 <script src="jobsteps.js"></script>
 <script src="contacts.js"></script>
+<script src="pushes.js"></script>
 <script src="financials.js"></script>
 <script src="financials-ui.js"></script>
 <script src="imagelib.js"></script>
@@ -1005,6 +1007,47 @@ function show() {
   if (inside) $("who-said").textContent = "Signed in as " + (state.who || "") + ".";
   watch();
   watchBadge();
+  if (inside) startPushes();
+}
+
+/* ---------------------------------------------------------------------------
+ *  A tap on a push.   (MBC-031)
+ *
+ *  The service worker keeps every push and, on a tap, names it: to the app that is open, by a message; to one that is closed, in the address (#push=).
+ *  The tap opens the notification the push was for. A push with no notification behind it (a test) opens as the Title and Subtitle it is in the list.
+ * ------------------------------------------------------------------------ */
+
+let pushesStarted = false;
+
+function startPushes() {
+  if (pushesStarted) return;
+  pushesStarted = true;
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      const said = event.data || {};
+      if (said.type === "open-push" && said.id) void openPush(String(said.id));
+      else if (said.type === "push" && where === "alerts") void loadAlerts();
+    });
+  }
+  const tapped = /#push=([\w-]+)/.exec(location.hash);
+  if (tapped) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch { /* the address stays as it is */ }
+    void openPush(tapped[1]);
+  }
+}
+
+async function openPush(id) {
+  try {
+    go("alerts", false);
+    await loadAlerts();
+    const kept = await window.MCPushes.inbox().list();
+    const push = kept.find((one) => one.id === id);
+    if (!push) return;
+    const row = alerts.find((one) => one.local && one.id === "push:" + id) || window.MCPushes.pair(kept, alerts).get(id);
+    await openAlert(row || window.MCPushes.asRow(push));
+  } catch (error) {
+    say("alerts-said", "That notification could not be opened: " + error.message, "bad");
+  }
 }
 
 function say(where, text, tone) {
@@ -1107,7 +1150,7 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") cl
 /** Where each screen's back goes: one up, not "wherever I was". */
 const BACK = { jobs: "dashboard", alerts: "dashboard", settings: "dashboard", alert: "alerts", archive: "jobs", trackers: "dashboard", callbacks: "dashboard", contacts: "dashboard", prototype: "dashboard", financials: "dashboard" };
 
-function go(next) {
+function go(next, refresh = true) {
   // GMG-011. The log is a side of the Trackers screen now; the old name still lands on it.
   if (next === "tracker-log") { trackerTab = "log"; next = "trackers"; }
   // GMG-012. Tasks are a side of the same screen now; the old name still lands on it.
@@ -1118,7 +1161,7 @@ function go(next) {
   show();
   if (next === "jobs") void loadCampaigns().then(load);
   else if (next === "archive") void loadArchived();
-  else if (next === "alerts") { showBadgeOffer(); void loadAlerts(); }
+  else if (next === "alerts") { showBadgeOffer(); if (refresh) void loadAlerts(); }
   else if (next === "callbacks") window.MBCCallbacks.open();
   else if (next === "contacts") { contactKey = "all"; drawContacts(); void loadAlerts(); }
   else if (next === "prototype") window.MBCPrototype.open();
@@ -2572,7 +2615,8 @@ let confirming = null;     // the id of the notification whose delete is being a
 
 // What was archived is out of the way, so it is not waiting to be read.
 // MBC-027: a missed call or a message (a contact tag) is in Contacts, not in Notifications, and has its own count.
-const unseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at && !window.MCContacts.isContact(one)).length;
+// MBC-031: a push kept on the phone with no row in the project is not in the project's count, which is the number on the icon.
+const unseenCount = () => alerts.filter((one) => !one.local && !one.seen_at && !one.archived_at && !window.MCContacts.isContact(one)).length;
 const contactUnseenCount = () => alerts.filter((one) => !one.seen_at && !one.archived_at && window.MCContacts.isContact(one)).length;
 /** Tags toggled off, in state so they stay off next time the app opens. */
 const hiddenTags = () => new Set(Array.isArray(state.hiddenTags) ? state.hiddenTags : []);
@@ -2673,6 +2717,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void countUnseen();
 });
 
+/** A notification row's own calls. A push kept on this phone has no row in the project, so it is read, put away and deleted here instead.   (MBC-031) */
+function rowRpc(row, name, args) {
+  return row.local ? window.MCPushes.inbox().act(row, name, args) : rest("POST", "/rpc/" + name, args);
+}
+
 async function loadAlerts() {
   if (!state.token) return;
   say("alerts-said", "Reading…");
@@ -2686,6 +2735,8 @@ async function loadAlerts() {
       const have = new Set(alerts.map((one) => one.id));
       alerts = alerts.concat(found.filter((one) => !have.has(one.id)));
     } catch { /* the main list still stands */ }
+    // MBC-031. The pushes kept on this phone that no notification in the project is behind.
+    try { alerts = window.MCPushes.mergeInto(alerts, await window.MCPushes.inbox().list()); } catch { /* the pushes are not there to read; the project's list stands */ }
     try {
       notifyTags = (await rest("GET", "/notify_tags?select=tag,color")) || [];
     } catch {
@@ -2693,6 +2744,10 @@ async function loadAlerts() {
     }
     changed();
   } catch (error) {
+    try {
+      alerts = window.MCPushes.mergeInto(alerts, await window.MCPushes.inbox().list());
+      changed();
+    } catch { /* Neither source is available. */ }
     say("alerts-said", error.message, "bad");
   }
 }
@@ -2782,7 +2837,7 @@ async function archiveAlert(row, on, pressed) {
   lockAlerts(pressed);
   say(here, on ? "Archiving…" : "Putting it back…");
   try {
-    const at = await rest("POST", "/rpc/archive_notification", { p_id: row.id, p_on: on });
+    const at = await rowRpc(row, "archive_notification", { p_id: row.id, p_on: on });
     row.archived_at = on ? (typeof at === "string" ? at : new Date().toISOString()) : null;
     if (where === "alert") leave(on ? "Archived." : "Put back in the notifications.");
     else changed(on ? "Archived." : "Put back in the notifications.", "ok");
@@ -2797,7 +2852,7 @@ async function deleteAlert(row, pressed) {
   lockAlerts(pressed);             // the question stays, its Yes spinning, until the answer is in
   say(here, "Deleting…");
   try {
-    await rest("POST", "/rpc/delete_notification", { p_id: row.id });
+    await rowRpc(row, "delete_notification", { p_id: row.id });
     alerts = alerts.filter((one) => one.id !== row.id);
     if (where === "alert") leave("Deleted.");
     else changed("Deleted.", "ok");
@@ -2814,7 +2869,7 @@ async function readAll() {
   lockAlerts(null);
   say("alerts-said", "Marking " + waiting.length + " read…");
   const mark = async (row) => {
-    const at = await rest("POST", "/rpc/see", { p_id: row.id });
+    const at = await rowRpc(row, "see", { p_id: row.id });
     row.seen_at = typeof at === "string" ? at : new Date().toISOString();
   };
   // The first alone: it renews an expired session, and many at once would each try to.
@@ -2979,7 +3034,7 @@ async function archiveAll() {
   lockAlerts(null);
   say("alerts-said", "Archiving " + rows.length + "…");
   const { done, failed } = await eachAlert(rows, async (row) => {
-    const at = await rest("POST", "/rpc/archive_notification", { p_id: row.id, p_on: true });
+    const at = await rowRpc(row, "archive_notification", { p_id: row.id, p_on: true });
     row.archived_at = typeof at === "string" ? at : new Date().toISOString();
   });
   bulkSaid(done.length, rows.length, failed, "archived");
@@ -2990,7 +3045,7 @@ async function deleteAll(pressed) {
   if (rows.length === 0) return;
   lockAlerts(pressed);             // the question stays, its Yes spinning, until the answer is in
   say("alerts-said", "Deleting " + rows.length + "…");
-  const { done, failed } = await eachAlert(rows, (row) => rest("POST", "/rpc/delete_notification", { p_id: row.id }));
+  const { done, failed } = await eachAlert(rows, (row) => rowRpc(row, "delete_notification", { p_id: row.id }));
   const gone = new Set(done.map((row) => row.id));
   alerts = alerts.filter((one) => !gone.has(one.id));
   bulkSaid(done.length, rows.length, failed, "deleted");
@@ -3039,6 +3094,7 @@ function drawAlerts() {
     }
     titleLine.append(document.createTextNode(row.title || "Untitled"));
     body.append(titleLine);
+    if (row.local && row.body) body.append(element("div", "alert-sub", row.body));      // MBC-031: a push with no notification behind it is a title and a subtitle
     body.append(element("div", "alert-foot",
       [row.source, when(row.created_at), row.seen_at ? "read" : "unread"].filter(Boolean).join(" · ")));
     li.append(body);
@@ -3076,7 +3132,7 @@ async function openAlert(row) {
      the same thing however it was opened, and so the only change anybody
      signed in can make to a notification is this one. */
   try {
-    const at = await rest("POST", "/rpc/see", { p_id: row.id });
+    const at = await rowRpc(row, "see", { p_id: row.id });
     row.seen_at = typeof at === "string" ? at : new Date().toISOString();
     drawAlert();
     drawAlerts();
@@ -4637,7 +4693,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.46";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.47";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

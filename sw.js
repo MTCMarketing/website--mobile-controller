@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v42";  // bumped: Unpublish no longer leaves the viewer picture broken
+const CACHE = "mobile-controller-shell-v43";  // bumped: a push is kept on the phone, and a tap opens its notification
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const APP_SHELL = [
   "./jobviews.js",
   "./jobsteps.js",
   "./contacts.js",
+  "./pushes.js",
   "./financials.js",
   "./financials-ui.js",
   "./financials.css",
@@ -28,6 +29,9 @@ const APP_SHELL = [
   "./vendor/pwa-core.js",
   "./vendor/pwa-core.css",
 ];
+
+// MBC-031. The pushes kept on this phone. If it cannot be loaded the pushes are still shown, only not kept.
+try { importScripts("./pushes.js"); } catch (error) { /* shown, not kept */ }
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));
@@ -57,26 +61,42 @@ self.addEventListener("push", (event) => {
   try { said = event.data ? event.data.json() : {}; } catch (error) { said = { body: event.data ? event.data.text() : "" }; }
   if (!said || typeof said !== "object") said = {};
 
-  const shown = self.registration.showNotification(said.title || "Mobile Controller", {
-    body: said.body || "",
-    icon: "./icon-192.png",
-    badge: "./icon-192.png",
-  });
+  /* MBC-031. Kept on the phone first, so that it is in Notifications when the app is next opened and a tap can open it. It is shown whatever
+     happens to the keeping: a push that is not shown is one the phone may stop allowing. */
+  const work = (async () => {
+    let kept = null;
+    try { kept = self.MCPushes ? await self.MCPushes.inbox().add(said) : null; } catch (error) { /* shown, not kept */ }
+    await self.registration.showNotification(said.title || "Mobile Controller", {
+      body: said.body || said.subtitle || "",
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      data: kept ? { push: kept.id } : {},
+    });
+    // An app that is open adds it to the list now.
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const tab of open) if (tab.url?.startsWith(self.registration.scope)) tab.postMessage({ type: "push", id: kept ? kept.id : "" });
+  })();
   const counted = (async () => {
     if (!Number.isInteger(said.badge) || said.badge < 0 || !self.navigator || !("setAppBadge" in self.navigator)) return;
     try { await (said.badge > 0 ? self.navigator.setAppBadge(said.badge) : self.navigator.clearAppBadge()); } catch (error) { /* not allowed */ }
   })();
-  event.waitUntil(Promise.all([shown, counted]));
+  event.waitUntil(Promise.all([work, counted]));
 });
 
-// A tap opens the app, or brings the one that is open to the front. The push's own address is not used: it is a Worker
-// address for other sites, and this app lives under its own path.
+// MBC-031. A tap opens the notification the push was for: the app that is open is told which, and the one that is closed is opened with it in the address.
+// (The push's own address is not used: it is a Worker address for other sites, and this app lives under its own path.)
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
-    for (const tab of open) if ("focus" in tab) return tab.focus();
-    return self.clients.openWindow(self.registration.scope);
-  }));
+  const id = event.notification.data && event.notification.data.push ? String(event.notification.data.push) : "";
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const tab of open) {
+      if ((tab.url && !tab.url.startsWith(self.registration.scope)) || !("focus" in tab)) continue;
+      if (id) tab.postMessage({ type: "open-push", id });
+      return tab.focus();
+    }
+    return self.clients.openWindow(self.registration.scope + (id ? "#push=" + id : ""));
+  })());
 });
 
 self.addEventListener("fetch", (event) => {
