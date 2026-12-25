@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v43";  // bumped: a push is kept on the phone, and a tap opens its notification
+const CACHE = "mobile-controller-shell-v44";  // MBC-029: recover thumbnails after publishing
 const APP_SHELL = [
   "./",
   "./index.html",

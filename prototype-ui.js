@@ -212,7 +212,28 @@
       const img = el("img");
       img.alt = one.alt || one.name;
       img.draggable = false;
-      img.src = url(one.thumb);
+      // MBC-029: after a metadata write Safari may fail to decode an IndexedDB
+      // blob URL. Retry from independent bytes, then use the original picture.
+      // A filter change or redraw retires this entire batch of URLs.
+      const batch = urls;
+      let attempt = 0;
+      img.addEventListener("error", async () => {
+        if (batch !== urls || attempt >= 2) return;
+        const retry = ++attempt;
+        try {
+          const fresh = await L.get(one.id);
+          const source = retry === 1 ? fresh.thumb : fresh.blob;
+          const bytes = await source.arrayBuffer();
+          if (batch !== urls || attempt !== retry) return;
+          img.src = url(new Blob([bytes], { type: source.type || "image/jpeg" }));
+        } catch {
+          if (batch === urls && attempt === retry && retry === 1) {
+            attempt = 2;
+            img.src = url(one.blob);
+          }
+        }
+      });
+      img.src = url(one.thumb || one.blob);
       img.loading = "lazy";
       cell.append(img);
       if (one.published) cell.append(el("span", "pi-live", "Live"));
