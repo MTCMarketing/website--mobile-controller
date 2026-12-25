@@ -1017,16 +1017,27 @@ function show() {
  *  The tap opens the notification the push was for. A push with no notification behind it (a test) opens as the Title and Subtitle it is in the list.
  * ------------------------------------------------------------------------ */
 
+let privateSession = 0;
 let pushesStarted = false;
 
 function startPushes() {
-  if (pushesStarted) return;
+  if (pushesStarted) {
+    if (location.hash.startsWith("#push=dialer-")) {
+      const pending = location.hash.slice(6);
+      history.replaceState(null, "", location.pathname + location.search);
+      void openPush(pending);
+    }
+    return;
+  }
   pushesStarted = true;
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
       const said = event.data || {};
       if (said.type === "open-push" && said.id) void openPush(String(said.id));
-      else if (said.type === "push" && where === "alerts") void loadAlerts();
+      else if (said.type === "push" && state.token) {
+        if (where === "alerts" || where === "contacts") void loadAlerts();
+        else if (String(said.id).startsWith("dialer-")) void countUnseen();
+      }
     });
   }
   const tapped = /#push=([\w-]+)/.exec(location.hash);
@@ -1036,7 +1047,32 @@ function startPushes() {
   }
 }
 
+function dialerLink(row) {
+  if (!row?.dialer || !/^https:\/\/[a-z0-9.-]+$/i.test(row.dialer_origin || "") ||
+      !/^\+[1-9]\d{6,14}$/.test(row.payload?.number || "") || !row.caller_id) return "";
+  const fragment = new URLSearchParams({ mbc: row.tag === "dialer-sms" ? "sms" : "calls",
+    number: row.payload.number, line: row.payload.line, caller: row.caller_id });
+  return row.dialer_origin + "/members/dialer2/#" + fragment;
+}
+
 async function openPush(id) {
+  if (/^dialer-[0-9a-f-]{36}$/i.test(id)) {
+    if (!state.token) { location.hash = "push=" + id; return; }
+    const session = privateSession;
+    try {
+      const rows = await rest("POST", "/rpc/dialer_contacts", { p_id: id.slice(7) });
+      if (session !== privateSession || !state.token) return;
+      const row = rows?.[0];
+      if (!row || row.id !== id.slice(7)) throw new Error("This notification is unavailable for this account.");
+      where = "contacts";
+      await openAlert(row);
+      const link = dialerLink(row);
+      if (link && shown === row && session === privateSession && where === "alert") location.assign(link);
+    } catch (error) {
+      if (session === privateSession && state.token) { where = "contacts"; show(); drawContacts(); say("contacts-said", error.message, "bad"); }
+    }
+    return;
+  }
   try {
     go("alerts", false);
     await loadAlerts();
@@ -1115,6 +1151,10 @@ $("go").addEventListener("click", async () => {
 });
 
 function signOut(message) {
+  alerts = [];
+  shown = null;
+  for (const id of ["contact-list", "alert-one"]) $(id)?.replaceChildren();
+  privateSession++;
   state = { ...state, token: "", refresh: "", who: "" };
   write(state);
   jobs = [];
@@ -2693,7 +2733,13 @@ async function countUnseen() {
       // No archived_at column until notifications-manage.sql has been run: count them all.
       rows = await rest("GET", "/notifications?select=id,tag&seen_at=is.null&limit=99");
     }
+    const session = privateSession;
     const unread = Array.isArray(rows) ? rows : [];
+    try {
+      const contacts = await rest("POST", "/rpc/dialer_contacts", {});
+      unread.push(...contacts.filter(row => !row.seen_at && !row.archived_at));
+    } catch { /* optional private inbox */ }
+    if (session !== privateSession || !state.token) return;
     paintUnseen(unread.length, unread.filter((one) => window.MCContacts.isContact(one)).length);
   } catch {
     /* The table may not be there yet. The icon simply carries no number. */
@@ -2719,10 +2765,12 @@ document.addEventListener("visibilitychange", () => {
 
 /** A notification row's own calls. A push kept on this phone has no row in the project, so it is read, put away and deleted here instead.   (MBC-031) */
 function rowRpc(row, name, args) {
+  if (row.dialer) return rest("POST", "/rpc/dialer_action", { p_id: row.id, p_action: name, p_on: args.p_on !== false });
   return row.local ? window.MCPushes.inbox().act(row, name, args) : rest("POST", "/rpc/" + name, args);
 }
 
 async function loadAlerts() {
+  const session = privateSession;
   if (!state.token) return;
   say("alerts-said", "Reading…");
   try {
@@ -2735,17 +2783,28 @@ async function loadAlerts() {
       const have = new Set(alerts.map((one) => one.id));
       alerts = alerts.concat(found.filter((one) => !have.has(one.id)));
     } catch { /* the main list still stands */ }
+    try {
+      const contacts = await rest("POST", "/rpc/dialer_contacts", {});
+      if (session !== privateSession || !state.token) return;
+      alerts = alerts.concat(contacts);
+    } catch { /* optional private inbox */ }
     // MBC-031. The pushes kept on this phone that no notification in the project is behind.
-    try { alerts = window.MCPushes.mergeInto(alerts, await window.MCPushes.inbox().list()); } catch { /* the pushes are not there to read; the project's list stands */ }
+    try {
+      const local = await window.MCPushes.inbox().list();
+      if (session !== privateSession || !state.token) return;
+      alerts = window.MCPushes.mergeInto(alerts, local);
+    } catch { /* the pushes are not there to read; the project's list stands */ }
     try {
       notifyTags = (await rest("GET", "/notify_tags?select=tag,color")) || [];
     } catch {
       notifyTags = [];  // No notify_tags table until notifications-tags.sql has been run.
     }
-    changed();
+    if (session === privateSession && state.token) changed();
   } catch (error) {
     try {
-      alerts = window.MCPushes.mergeInto(alerts, await window.MCPushes.inbox().list());
+      const local = await window.MCPushes.inbox().list();
+      if (session !== privateSession || !state.token) return;
+      alerts = window.MCPushes.mergeInto(alerts.filter(row => !row.dialer), local);
       changed();
     } catch { /* Neither source is available. */ }
     say("alerts-said", error.message, "bad");
@@ -3211,6 +3270,12 @@ function drawAlert() {
      exists on the machine the mockup was opened from. Built from the site
      and the web path when there is one; a local file path falls back to the
      mockup's own address. */
+  const target = dialerLink(shown);
+  if (target) {
+    const open = element("a", "alert-link", shown.tag === "dialer-sms" ? "Open conversation" : "Open call history");
+    open.href = target;
+    links.append(open);
+  }
   const url = pageUrl(meta);
   if (url) {
     const open = element("a", "alert-link", "Open the page ↗");
@@ -4693,7 +4758,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.48";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.49";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 

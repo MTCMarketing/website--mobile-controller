@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v44";  // MBC-029: recover thumbnails after publishing
+const CACHE = "mobile-controller-shell-v45";  // MBC-027: private Dialer alerts
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -64,12 +64,15 @@ self.addEventListener("push", (event) => {
   /* MBC-031. Kept on the phone first, so that it is in Notifications when the app is next opened and a tap can open it. It is shown whatever
      happens to the keeping: a push that is not shown is one the phone may stop allowing. */
   const work = (async () => {
-    let kept = null;
-    try { kept = self.MCPushes ? await self.MCPushes.inbox().add(said) : null; } catch (error) { /* shown, not kept */ }
+    // Private Dialer content belongs to the authenticated inbox, never the shared local push history.
+    const match = /^\/#dialer=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(said.url || "");
+    let kept = match ? { id: "dialer-" + match[1] } : null;
+    if (!match) try { kept = self.MCPushes ? await self.MCPushes.inbox().add(said) : null; } catch (error) { /* shown, not kept */ }
     await self.registration.showNotification(said.title || "Mobile Controller", {
       body: said.body || said.subtitle || "",
       icon: "./icon-192.png",
       badge: "./icon-192.png",
+      ...(match ? { tag: kept.id } : {}),
       data: kept ? { push: kept.id } : {},
     });
     // An app that is open adds it to the list now.

@@ -45,7 +45,7 @@
 
   /** Which row each push is for: a Map of push id to its row, or to null. A row belongs to at most one push, the newest push that fits it. */
   function pair(pushes, rows) {
-    const list = (Array.isArray(rows) ? rows : []).filter((row) => row && !row.local);
+    const list = (Array.isArray(rows) ? rows : []).filter((row) => row && !row.local && !row.dialer);
     const used = new Set();
     const out = new Map();
     for (const push of [...(Array.isArray(pushes) ? pushes : [])].sort((a, b) => Number(!!b.notification) - Number(!!a.notification) || b.at - a.at)) {
