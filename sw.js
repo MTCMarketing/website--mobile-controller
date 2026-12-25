@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v41";  // bumped: in the viewer the picture is free, the bars and background are locked
+const CACHE = "mobile-controller-shell-v42";  // bumped: Unpublish no longer leaves the viewer picture broken
 const APP_SHELL = [
   "./",
   "./index.html",

@@ -66,13 +66,27 @@
   let urls = [];                    // object URLs made for what is drawn, let go of when it is drawn again
   let ui = null;                    // the parts of the Images screen
   let viewUrl = "";                 // the viewer's picture
+  let viewBlob = null;              // the picture's data that viewUrl was made from
   let viewZoom = { s: 1, x: 0, y: 0 };   // how the viewer's picture is zoomed and moved (kept while the viewer is redrawn)
   let overlay = null;               // the viewer or the crop editor
 
   const url = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
   const letGo = () => { for (const u of urls) URL.revokeObjectURL(u); urls = []; };
   const itemOf = (id) => state.items.find((one) => one.id === id) || null;
-  const closeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = ""; } };
+  const closeOverlay = () => { if (overlay) { overlay.remove(); overlay = null; } if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = ""; } viewBlob = null; };
+
+  /**
+   * The address the viewer's picture is shown from. Saving a picture (publish, unpublish, details) writes its record again, and on an iPhone the data read before that can stop
+   * working, which showed as a broken picture (Nate: "when i click unpublish this happens"). So the address is made again from the data read after it, whenever that is a new read.
+   */
+  function viewUrlFor(one) {
+    if (!viewUrl || viewBlob !== one.blob) {
+      if (viewUrl) URL.revokeObjectURL(viewUrl);
+      viewBlob = one.blob;
+      viewUrl = URL.createObjectURL(one.blob);
+    }
+    return viewUrl;
+  }
 
   async function load() {
     try { state.items = await L.list(); } catch (error) { state.said = words(error); state.items = []; }
@@ -343,10 +357,9 @@
     state.confirm = "";
     state.said = "";
     if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = ""; }
+    viewBlob = null;
     viewZoom = { s: 1, x: 0, y: 0 };
-    const one = itemOf(id);
-    if (!one) return;
-    viewUrl = URL.createObjectURL(one.blob);
+    if (!itemOf(id)) return;
     drawViewer();
   }
 
@@ -416,13 +429,30 @@
     const img = el("img", "pi-vimg");
     img.alt = one.alt || one.name;
     img.draggable = false;
-    img.src = viewUrl;
+    img.src = viewUrlFor(one);
     stage.append(img);
     attachZoom(stage, img);
     const meta = el("p", "pi-vmeta", one.width + " × " + one.height + " · " + L.humanSize(one.size) + (one.copyOf ? " · a copy" : "") + (one.tags.length ? " · " + one.tags.join(", ") : ""));
 
     const said = el("p", "pi-vsaid", state.said);
     said.setAttribute("role", "status");
+    // If the picture still fails to show, read it from the saved record once more and show a copy held in memory (the record is never touched).
+    let retried = false;
+    img.addEventListener("error", () => {
+      if (retried) return;
+      retried = true;
+      void (async () => {
+        try {
+          const fresh = await L.get(one.id);
+          const copy = new Blob([await fresh.blob.arrayBuffer()], { type: fresh.type || "image/jpeg" });
+          if (state.viewing !== one.id || !overlay) return;
+          if (viewUrl) URL.revokeObjectURL(viewUrl);
+          viewBlob = one.blob;
+          viewUrl = URL.createObjectURL(copy);
+          img.src = viewUrl;
+        } catch { said.textContent = "The picture could not be shown, but it is still saved."; }
+      })();
+    });
     const tools = el("div", "pi-tools");
     const crop = iconButton(ICON.crop, "Crop");
     const details = iconButton(ICON.sliders, "Details");
