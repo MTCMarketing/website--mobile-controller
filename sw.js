@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v45";  // MBC-027: private Dialer alerts
+const CACHE = "mobile-controller-shell-v46";  // Dec 26: Chats  // MBC-027: private Dialer alerts
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -24,6 +24,7 @@ const APP_SHELL = [
   "./prototype.css",
   "./callbacks.js",
   "./callbacks-ui.js",
+  "./chats-ui.js",
   "./trusted-keys.json",
   "./vendor/dexie.min.js",
   "./vendor/pwa-core.js",

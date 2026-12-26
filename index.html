@@ -198,6 +198,21 @@
   .gap { flex: 1; }
 
   .said { margin: 8px 0 0; color: var(--muted); font-size: 13px; min-height: 1.4em; overflow-wrap: anywhere; }
+  /* Dec 26: Chats (chats-ui.js) */
+  .chat-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+  .chat-row { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line, #2a2f36); border-radius: 10px; }
+  .chat-row span { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row small { color: var(--muted); font-size: 11px; }
+  .chat-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chat-thread { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow-y: auto; }
+  .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: var(--card2, #20252c); }
+  .chat-msg small { color: var(--muted); font-size: 11px; }
+  .chat-msg.is-agent { justify-self: end; background: #1d64e8; color: #fff; }
+  .chat-msg.is-agent small { color: #dbe6ff; }
+  .chat-msg.is-bot { opacity: .8; }
+  .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-reply { display: flex; gap: 8px; }
+  .chat-reply input { flex: 1; min-width: 0; }
   .bad { color: var(--bad); }
   .ok { color: var(--ok); }
 
@@ -555,6 +570,7 @@
            it answers "is there anything?" without opening anything. -->
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
       <button class="flat" type="button" data-go="callbacks">Callbacks</button>
+      <button class="flat" type="button" data-go="chats">Chats</button>
       <button class="flat" type="button" data-go="jobs">Scraper</button>
       <!-- MBC-027. Missed calls and messages, from the dialer and from Google Voice. -->
       <button class="flat" type="button" data-go="contacts">Contacts <span class="count hidden" id="unseen-contacts">0</span></button>
@@ -810,6 +826,11 @@
     <div id="callbacks-box"></div>
   </section>
 
+  <!-- Dec 26: the sites' website chats, live, and the reply (chats-ui.js; the chat-inbox function gives the channels and a token). -->
+  <section class="card hidden" id="chats">
+    <div id="chats-box"></div>
+  </section>
+
   <section class="card hidden" id="alert">
     <div class="card-head">
       <h2>Notification</h2>
@@ -840,6 +861,7 @@
 <script src="prototype-ui.js"></script>
 <script src="callbacks.js"></script>
 <script src="callbacks-ui.js"></script>
+<script src="chats-ui.js"></script>
 <script>
 /* ============================================================
  *  Mobile Controller.
@@ -984,7 +1006,7 @@ function show() {
 
   for (const id of ["email", "password", "go"]) $(id).disabled = !ready;
   $("needs").textContent = ready ? "" : "No project connected yet — fill in Connection below.";
-  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks", "contacts", "prototype", "financials"]) {
+  for (const page of ["dashboard", "settings", "jobs", "archive", "alerts", "alert", "trackers", "callbacks", "chats", "contacts", "prototype", "financials"]) {
     $(page).classList.toggle("hidden", !inside || where !== page);
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
@@ -1203,6 +1225,7 @@ function go(next, refresh = true) {
   else if (next === "archive") void loadArchived();
   else if (next === "alerts") { showBadgeOffer(); if (refresh) void loadAlerts(); }
   else if (next === "callbacks") window.MBCCallbacks.open();
+  else if (next === "chats") window.MBCChats.open();
   else if (next === "contacts") { contactKey = "all"; drawContacts(); void loadAlerts(); }
   else if (next === "prototype") window.MBCPrototype.open();
   else if (next === "financials") window.MBCFinancials.open();
@@ -1275,6 +1298,8 @@ async function api(path, init, again = true) {
   }
   return response;
 }
+/* The signed-in call, for screens kept in their own file (chats-ui.js). */
+window.MBCApi = Object.freeze({ call: (path, init) => api(path, init) });
 
 /* ── the jobs ─────────────────────────────────────────────────────── */
 
@@ -4758,7 +4783,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.49";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.50";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
