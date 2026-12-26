@@ -1,4 +1,4 @@
-const CACHE = "mobile-controller-shell-v49";  // Dec 26: Chats  // MBC-027: private Dialer alerts
+const CACHE = "mobile-controller-shell-v50";  // Dec 26: Chats  // MBC-027: private Dialer alerts
 const APP_SHELL = [
   "./",
   "./index.html",

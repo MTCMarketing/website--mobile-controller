@@ -1097,6 +1097,16 @@ async function openPush(id) {
     return;
   }
   try {
+    // A website chat's push ("<site> — New chat message"): straight into that conversation, not the notification (Nate, Dec 26).
+    const pushes = await window.MCPushes.inbox().list();
+    const tappedChat = pushes.find((one) => one.id === id);
+    const chatOf = tappedChat && String(tappedChat.title || "").match(/^(.+?) — New chat message$/);
+    if (chatOf && window.MBCChats) {
+      if (!state.token) { location.hash = "push=" + id; return; }
+      go("chats");
+      window.MBCChats.openSite(chatOf[1]);
+      return;
+    }
     go("alerts", false);
     await loadAlerts();
     const kept = await window.MCPushes.inbox().list();
@@ -4792,7 +4802,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.53";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.54";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
