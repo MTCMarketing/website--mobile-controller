@@ -205,11 +205,11 @@
   .chat-row small { color: var(--muted); font-size: 11px; }
   .chat-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .chat-thread { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow-y: auto; }
-  .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: var(--card2, #20252c); }
+  .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: #eef1f5; color: #111827; }
   .chat-msg small { color: var(--muted); font-size: 11px; }
   .chat-msg.is-agent { justify-self: end; background: #1d64e8; color: #fff; }
   .chat-msg.is-agent small { color: #dbe6ff; }
-  .chat-msg.is-bot { opacity: .8; }
+  .chat-msg.is-bot { background: #f6f7f9; color: #374151; border: 1px dashed #d6dae0; }
   .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .chat-reply { display: flex; gap: 8px; }
   .chat-reply input { flex: 1; min-width: 0; }
@@ -4783,7 +4783,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.50";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.51";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
