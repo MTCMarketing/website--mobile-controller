@@ -110,6 +110,7 @@
     }
     said = "";
     draw();
+    openWanted();
   }
 
   function reply(t, text) {
@@ -180,7 +181,18 @@
   }
 
   let started = false;
+  let wanted = ""; // a site to open once its conversations are in (from a chat push's "Go to chat")
+  function openWanted() {
+    if (!wanted) return;
+    const t = [...threads.values()].filter((x) => x.name === wanted).sort((a, b) => String(b.messages.at(-1).at).localeCompare(String(a.messages.at(-1).at)))[0];
+    if (t) { open = t.key; wanted = ""; draw(); }
+  }
   window.MBCChats = Object.freeze({
+    /** The newest conversation of the site with this name (as the push's title says it). */
+    openSite(name) {
+      wanted = String(name || "");
+      openWanted();
+    },
     open() {
       open = "";
       draw();

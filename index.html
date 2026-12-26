@@ -213,6 +213,7 @@
   .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .chat-reply { display: flex; gap: 8px; }
   .chat-reply input { flex: 1; min-width: 0; }
+  .alert-go-chat { margin: 12px 0 4px; width: 100%; }
   .bad { color: var(--bad); }
   .ok { color: var(--ok); }
 
@@ -3327,6 +3328,14 @@ function drawAlert() {
 
   box.append(element("div", "alert-foot", shown.seen_at ? "Read " + when(shown.seen_at) : "Marking as read…"));
 
+  // A website chat's push ("<site> — New chat message"): straight to that site's conversation in Chats.
+  const chatOf = String(shown.title || "").match(/^(.+?) — New chat message$/);
+  if (chatOf && window.MBCChats) {
+    const go2 = button("Go to chat", "", () => { go("chats"); window.MBCChats.openSite(chatOf[1]); });
+    go2.classList.add("alert-go-chat");
+    box.append(go2);
+  }
+
   // MBC-003 (4.3, 4.4). Put it away, or get rid of it.
   const manage = element("div", "alert-manage");
   if (confirming === shown.id) {
@@ -4783,7 +4792,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.52";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.53";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
