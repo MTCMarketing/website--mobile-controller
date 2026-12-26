@@ -80,6 +80,8 @@
     draw();
     const first = await ask();
     channels = first.channels || [];
+    // the kept conversations first (chat-store keeps every message; Ably forgets them after about two minutes)
+    for (const m of first.messages || []) keep(m.channel, m);
     if (!channels.length) {
       said = "No website chats yet. Make a channel in the Mockup Maker’s Deploy tab (Chat channel), then come back.";
       draw();
