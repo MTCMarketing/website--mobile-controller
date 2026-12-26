@@ -27,7 +27,8 @@
   let settings = {}; // site -> [{ label, ask, icon, dark }]
   const threads = new Map(); // "channel|visitorId" -> { key, channel, site, name, visitorId, visitor, messages: [] }
   const seenIds = new Set();
-  let view = "list"; // list | site | thread | settings
+  let view = "list"; // list | site | thread | settings | setting
+  let settingSite = "";
   let openSiteChannel = "";
   let open = ""; // the conversation on screen
   let said = "";
@@ -183,7 +184,7 @@
   function tabs() {
     const bar = el("div", "chat-tabs");
     for (const [name, label] of [["list", "Chats"], ["settings", "Settings"]]) {
-      const on = name === "list" ? view !== "settings" : view === "settings";
+      const on = name === "list" ? view !== "settings" && view !== "setting" : view === "settings" || view === "setting";
       const b = el("button", "chat-tab" + (on ? " is-on" : ""), label);
       b.type = "button";
       if (name === "list" && totalUnread()) b.append(el("span", "count", String(totalUnread())));
@@ -261,14 +262,26 @@
     const frame = box.querySelector(".chat-frame");
     if (!frame) return;
     const vv = window.visualViewport;
-    frame.style.height = (vv ? vv.height : window.innerHeight) + "px";
-    frame.style.transform = vv && vv.offsetTop ? "translateY(" + vv.offsetTop + "px)" : "";
+    const keyboard = vv && window.innerHeight - vv.height > 120;
+    if (keyboard) {
+      // the keyboard is up: the frame is exactly the part of the screen that is still visible
+      frame.style.top = vv.offsetTop + "px";
+      frame.style.height = vv.height + "px";
+      frame.style.bottom = "auto";
+    } else {
+      // no keyboard: the whole screen, the reply bar at the very bottom
+      frame.style.top = "";
+      frame.style.height = "";
+      frame.style.bottom = "";
+    }
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", fitToKeyboard);
     window.visualViewport.addEventListener("scroll", fitToKeyboard);
   }
+  // iOS does not always say the keyboard went away: look again when the box loses focus
+  document.addEventListener("focusout", () => setTimeout(fitToKeyboard, 250));
 
   function drawThread() {
     const t = threads.get(open);
@@ -278,7 +291,8 @@
     document.body.classList.add("chat-open");
     const frame = el("div", "chat-frame");
     const head = el("div", "chat-head");
-    const back = el("button", "flat chat-back", "←");
+    const back = el("button", "chat-back");
+    back.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
     back.type = "button";
     back.setAttribute("aria-label", "All chats");
     back.addEventListener("click", () => {
@@ -288,7 +302,10 @@
       draw();
     });
     const title = el("div", "chat-head-title");
-    title.append(el("strong", "", t.name), el("small", "", who(t)));
+    const avatar = el("span", "chat-avatar", (t.name.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase());
+    const words = el("div", "chat-head-words");
+    words.append(el("strong", "", t.name), el("small", "", who(t)));
+    title.append(avatar, words);
     head.append(back, title);
     thread = el("ul", "chat-thread");
     for (const m of t.messages) thread.append(bubble(t, m));
@@ -298,8 +315,10 @@
     input.maxLength = 2000;
     input.enterKeyHint = "send";
     input.setAttribute("aria-label", "Reply");
-    const send = el("button", "", "Send");
+    const send = el("button", "chat-send");
     send.type = "submit";
+    send.setAttribute("aria-label", "Send");
+    send.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/></svg>';
     form.append(input, send);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -309,9 +328,8 @@
       reply(t, text);
       input.focus();
     });
-    frame.append(head);
-    if (said) frame.append(el("p", "said chat-said", said));
-    frame.append(thread, form);
+    if (said) thread.prepend(el("li", "said chat-said", said));
+    frame.append(thread, head, form);
     box.append(frame);
     fitToKeyboard();
     requestAnimationFrame(() => { if (thread) thread.scrollTop = thread.scrollHeight; });
@@ -319,8 +337,27 @@
 
   /* ── Settings: each site's quick-reply buttons (what its widget shows; read through chat-config) ── */
   function drawSettings() {
-    box.append(el("p", "muted", "The quick-reply buttons each site’s chat shows. Saved here, a site shows them the next time it is opened, with no rebuild."));
+    box.append(el("p", "muted", "The quick-reply buttons each site’s chat shows. Pick a site."));
+    const list = el("ul", "chat-list");
     for (const c of channels) {
+      const n = (settings[c.site] || []).length;
+      list.append(row(c.name, n ? n + " button" + (n === 1 ? "" : "s") + " set here" : "The site’s own buttons", "", 0, () => { view = "setting"; settingSite = c.site; draw(); }));
+    }
+    box.append(list);
+  }
+
+  /** One site's quick-reply buttons, on a screen of its own. */
+  function drawSetting() {
+    const c = channels.find((x) => x.site === settingSite);
+    if (!c) { view = "settings"; return drawSettings(); }
+    const top = el("div", "chat-set-top");
+    const back = el("button", "flat", "← All sites");
+    back.type = "button";
+    back.addEventListener("click", () => { view = "settings"; draw(); });
+    top.append(back);
+    box.append(top, el("p", "muted", "Saved here, the site shows them the next time it is opened, with no rebuild."));
+    for (const c2 of [c]) {
+      const c = c2;
       const card = el("section", "chat-set");
       card.append(el("h3", "", c.name));
       const saved = settings[c.site] || [];
@@ -401,6 +438,7 @@
     box.append(tabs());
     if (said) box.append(el("p", "said", said));
     if (view === "settings") return drawSettings();
+    if (view === "setting") return drawSetting();
     if (view === "site") return drawSite();
     return drawList();
   }

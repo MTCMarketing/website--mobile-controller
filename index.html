@@ -218,22 +218,32 @@
   .chat-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #1d64e8; color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
   .chat-site-title { margin: 4px 0 8px; font-size: 16px; }
   /* a conversation: WhatsApp's way. The frame is the visible screen; only the messages scroll; the reply bar moves only with the keyboard */
-  body.chat-open { overflow: hidden; overscroll-behavior: none; }
-  .chat-frame { position: fixed; top: 0; left: 0; right: 0; height: 100vh; z-index: 50; display: flex; flex-direction: column; background: var(--bg, #f6f7f9); }
-  .chat-head { flex: none; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; border-bottom: 1px solid var(--line, #d6dae0); background: var(--card, #fff); }
-  .chat-back { font-size: 20px; padding: 4px 10px; }
-  .chat-head-title { display: grid; min-width: 0; }
-  .chat-head-title small { color: var(--muted); font-size: 12px; }
-  .chat-said { flex: none; margin: 6px 12px 0; }
-  .chat-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  body.chat-open { overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; width: 100%; }
+  html:has(body.chat-open) { overflow: hidden; }
+  .chat-frame { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg, #f6f7f9); overflow: hidden; }
+  /* the top, as WhatsApp has it: a round back button and a pill, floating; the messages blur as they slide under it */
+  .chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 18px; pointer-events: none; }
+  .chat-head::before { content: ""; position: absolute; inset: 0; z-index: -1; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); background: linear-gradient(to bottom, color-mix(in srgb, var(--bg, #f6f7f9) 70%, transparent), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+  .chat-back, .chat-head-title { pointer-events: auto; background: color-mix(in srgb, var(--card, #fff) 80%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--line, #d6dae0) 70%, transparent); box-shadow: 0 4px 16px rgba(15, 23, 42, .10); }
+  .chat-back { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: inherit; padding: 0; }
+  .chat-head-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 5px 16px 5px 5px; border-radius: 26px; }
+  .chat-avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: #dbe6ff; color: #1d64e8; }
+  .chat-head-words { display: grid; min-width: 0; }
+  .chat-head-words strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .chat-head-words small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-said { align-self: center; }
+  .chat-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; list-style: none; margin: 0; padding: calc(78px + env(safe-area-inset-top)) 12px 12px; display: flex; flex-direction: column; gap: 8px; }
   .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: #eef1f5; color: #111827; align-self: flex-start; }
   .chat-msg small { color: #6b7280; font-size: 11px; }
   .chat-msg.is-agent { align-self: flex-end; background: #1d64e8; color: #fff; }
   .chat-msg.is-agent small { color: #dbe6ff; }
   .chat-msg.is-bot { background: #f6f7f9; color: #374151; border: 1px dashed #d6dae0; }
   .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .chat-reply { flex: none; display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #d6dae0); background: var(--card, #fff); }
-  .chat-reply input { flex: 1; min-width: 0; font-size: 16px; }
+  /* Nate, Dec 26: clear of the iPhone's rounded corners: 8px more on each side (20px) and 14px from the bottom of the screen */
+  .chat-reply { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #d6dae0); background: var(--card, #fff); }
+  .chat-reply input { flex: 1; min-width: 0; font-size: 16px; border-radius: 22px; padding: 10px 16px; }
+  .chat-send { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0; }
+  .chat-set-top { margin: 0 0 4px; }
   /* Settings: each site's quick-reply buttons */
   .chat-set { border: 1px solid var(--line, #d6dae0); border-radius: 12px; padding: 12px; margin: 10px 0; display: grid; gap: 8px; }
   .chat-set h3 { margin: 0; font-size: 15px; }
@@ -4839,7 +4849,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.55";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.56";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
