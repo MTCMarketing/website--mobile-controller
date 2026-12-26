@@ -199,20 +199,51 @@
 
   .said { margin: 8px 0 0; color: var(--muted); font-size: 13px; min-height: 1.4em; overflow-wrap: anywhere; }
   /* Dec 26: Chats (chats-ui.js) */
-  .chat-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-  .chat-row { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line, #2a2f36); border-radius: 10px; }
-  .chat-row span { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-row small { color: var(--muted); font-size: 11px; }
-  .chat-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .chat-thread { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow-y: auto; }
-  .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: #eef1f5; color: #111827; }
-  .chat-msg small { color: var(--muted); font-size: 11px; }
-  .chat-msg.is-agent { justify-self: end; background: #1d64e8; color: #fff; }
+  .chat-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+  .chat-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line, #d6dae0); background: transparent; color: inherit; font-weight: 600; }
+  .chat-tab.is-on { background: #1d64e8; border-color: #1d64e8; color: #fff; }
+  .chat-tab .count { background: #ef4444; color: #fff; }
+  .chat-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .chat-list li { min-width: 0; }
+  .chat-row { box-sizing: border-box; width: 100%; min-width: 0; text-align: left; display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--line, #d6dae0); border-radius: 12px; }
+  .chat-row.is-read { opacity: .66; }
+  .chat-row.is-unread { border-color: #1d64e8; box-shadow: inset 3px 0 0 #1d64e8; }
+  .chat-row > * { min-width: 0; }
+  .chat-row-top strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .chat-row-top small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .chat-row-bottom { display: flex; gap: 10px; align-items: center; }
+  .chat-row-bottom span:first-child { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row.is-unread .chat-row-bottom span:first-child { color: inherit; font-weight: 600; }
+  .chat-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #1d64e8; color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+  .chat-site-title { margin: 4px 0 8px; font-size: 16px; }
+  /* a conversation: WhatsApp's way. The frame is the visible screen; only the messages scroll; the reply bar moves only with the keyboard */
+  body.chat-open { overflow: hidden; overscroll-behavior: none; }
+  .chat-frame { position: fixed; top: 0; left: 0; right: 0; height: 100vh; z-index: 50; display: flex; flex-direction: column; background: var(--bg, #f6f7f9); }
+  .chat-head { flex: none; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; border-bottom: 1px solid var(--line, #d6dae0); background: var(--card, #fff); }
+  .chat-back { font-size: 20px; padding: 4px 10px; }
+  .chat-head-title { display: grid; min-width: 0; }
+  .chat-head-title small { color: var(--muted); font-size: 12px; }
+  .chat-said { flex: none; margin: 6px 12px 0; }
+  .chat-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .chat-msg { max-width: 85%; padding: 8px 11px; border-radius: 12px; display: grid; gap: 2px; background: #eef1f5; color: #111827; align-self: flex-start; }
+  .chat-msg small { color: #6b7280; font-size: 11px; }
+  .chat-msg.is-agent { align-self: flex-end; background: #1d64e8; color: #fff; }
   .chat-msg.is-agent small { color: #dbe6ff; }
   .chat-msg.is-bot { background: #f6f7f9; color: #374151; border: 1px dashed #d6dae0; }
   .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .chat-reply { display: flex; gap: 8px; }
-  .chat-reply input { flex: 1; min-width: 0; }
+  .chat-reply { flex: none; display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #d6dae0); background: var(--card, #fff); }
+  .chat-reply input { flex: 1; min-width: 0; font-size: 16px; }
+  /* Settings: each site's quick-reply buttons */
+  .chat-set { border: 1px solid var(--line, #d6dae0); border-radius: 12px; padding: 12px; margin: 10px 0; display: grid; gap: 8px; }
+  .chat-set h3 { margin: 0; font-size: 15px; }
+  .chat-set-list { display: grid; gap: 8px; }
+  .chat-set-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.4fr) auto auto; gap: 6px; align-items: center; }
+  .chat-set-row input { min-width: 0; font-size: 15px; }
+  .chat-set-icon { text-align: center; }
+  .chat-set-dark { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+  .chat-set-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 480px) { .chat-set-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; } .chat-set-row input:nth-child(3) { grid-column: 1 / -1; grid-row: 2; } }
   .alert-go-chat { margin: 12px 0 4px; width: 100%; }
   .bad { color: var(--bad); }
   .ok { color: var(--ok); }
@@ -571,7 +602,7 @@
            it answers "is there anything?" without opening anything. -->
       <button class="flat" type="button" data-go="alerts">Notifications <span class="count hidden" id="unseen">0</span></button>
       <button class="flat" type="button" data-go="callbacks">Callbacks</button>
-      <button class="flat" type="button" data-go="chats">Chats</button>
+      <button class="flat" type="button" data-go="chats">Chats <span class="count hidden" id="unseen-chats">0</span></button>
       <button class="flat" type="button" data-go="jobs">Scraper</button>
       <!-- MBC-027. Missed calls and messages, from the dialer and from Google Voice. -->
       <button class="flat" type="button" data-go="contacts">Contacts <span class="count hidden" id="unseen-contacts">0</span></button>
@@ -1012,7 +1043,11 @@ function show() {
   }
   // MBC-003: the menu and the way back exist only once signed in; the way back is not on the dashboard.
   $("menu-btn").classList.toggle("hidden", !inside);
-  $("back-bar").classList.toggle("hidden", !inside || where === "dashboard");
+  // Chats has its own top (Chats | Settings) in place of the way back (Nate, Dec 26)
+  $("back-bar").classList.toggle("hidden", !inside || where === "dashboard" || where === "chats");
+  if (where !== "chats") window.MBCChats?.leave();
+  // connected once signed in, so the menu counts unread chats before Chats is opened
+  if (inside) window.MBCChats?.start();
   closeNav();
   // "Notifications" stays lit while one of them is open.
   const lit = where === "alert" ? alertFrom : where === "archive" ? "jobs" : where;
@@ -2718,7 +2753,9 @@ function paintUnseen(count, contacts = 0) {
   $("unseen").classList.toggle("hidden", notes === 0);
   $("unseen-contacts").textContent = String(contacts);
   $("unseen-contacts").classList.toggle("hidden", contacts === 0);
-  $("menu-dot").classList.toggle("hidden", count === 0);
+  // unread website chats light the dot too (chats-ui.js keeps #unseen-chats)
+  const chats = Number($("unseen-chats")?.textContent || 0);
+  $("menu-dot").classList.toggle("hidden", count === 0 && chats === 0);
   setBadge(count);
 }
 
@@ -4802,7 +4839,7 @@ $("push-on").addEventListener("click", async () => {
 for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
 document.addEventListener("touchmove", (event) => { if (event.touches && event.touches.length > 1) event.preventDefault(); }, { passive: false });
 
-var APP_VERSION = "2026.12.54";   // MBC-007/008/009/010/011 + the sealed sign-in
+var APP_VERSION = "2026.12.55";   // MBC-007/008/009/010/011 + the sealed sign-in
 
 $("version").textContent = "v" + APP_VERSION;
 
